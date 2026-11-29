@@ -458,7 +458,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         <div className="siso-login-quote">
           <div className="siso-login-quote-track">
             <p className="siso-login-quote-text">
-              “Có công mài sắt, có ngày nên kim.”
+              “Mái trường bán trú, nơi ươm mầm ước mơ vùng cao.”
             </p>
           </div>
         </div>
