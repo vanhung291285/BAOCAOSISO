@@ -374,7 +374,8 @@
   .siso-login-header { max-width: 1384px; padding: calc(12px + env(safe-area-inset-top)) 24px 0; }
   .siso-login-banner { display: block; width: 100%; height: auto; border-radius: 18px; box-shadow: 0 6px 24px #174b701c; }
   .siso-login-main { width: min(100%, 1180px); min-height: 0; padding: 24px 24px 20px; align-items: flex-start; }
-  .siso-login-stage { grid-template-columns: minmax(0,1fr) minmax(0,460px); gap: 24px 32px; align-items: start; }
+  .siso-login-stage { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px 32px; align-items: stretch; }
+  .siso-login-panel, .siso-login-card { display: grid; }
   .siso-login-intro { text-align: left; color: #556e85; padding: 36px; border: 1px solid #d7e6ee; border-radius: 24px; background: linear-gradient(140deg,#e8f2f6,#edf3f9); }
   .siso-login-intro h2 { font-size: clamp(28px,3vw,40px); line-height: 1.25; letter-spacing: -.035em; color: #153e60; margin: 14px 0 18px; }
   .siso-login-intro > p:not(.siso-eyebrow) { font-size: 14px; line-height: 1.8; }
