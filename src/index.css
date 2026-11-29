@@ -386,9 +386,9 @@
   .siso-login-quote {
     display: flex;
     align-items: center;
-    gap: 4px;
+    min-height: 44px;
     margin-top: 10px;
-    padding: 0 4px 0 12px;
+    padding-inline: 12px;
     border-radius: 12px;
     border: 1px solid #cee4ed;
     background: #e9f5fa;
@@ -404,17 +404,13 @@
     text-align: center;
     animation: siso-login-quote-move 16s linear infinite alternate;
   }
-  .siso-login-quote-text[data-paused='true'] { animation-play-state: paused; }
-  .siso-login-quote-toggle { width: 44px; min-height: 44px; flex: none; cursor: pointer; }
-  .siso-login-quote-toggle:hover { color: #087f83; }
+  .siso-login-quote:hover .siso-login-quote-text { animation-play-state: paused; }
   @keyframes siso-login-quote-move {
     from { left: 100%; transform: translateX(-100%); }
     to { left: 0; transform: translateX(0); }
   }
   @media (prefers-reduced-motion: reduce) {
     .siso-login-quote-text { animation: none; margin-inline: auto; }
-    .siso-login-quote-toggle { display: none; }
-    .siso-login-quote { min-height: 44px; padding-inline: 12px; }
   }
   .siso-login-footer::before { max-width: 1132px; margin: 0 auto 12px; }
   .siso-login-header { max-width: 1384px; padding: calc(12px + env(safe-area-inset-top)) 24px 0; }
