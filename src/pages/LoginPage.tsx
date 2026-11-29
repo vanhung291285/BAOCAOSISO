@@ -46,6 +46,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   } = useSchool();
 
   // Tabs: 'GVCN' = "Giáo Viên / Nhân Viên", 'ADMIN' = "Ban Giám Hiệu"
+  const [quotePaused, setQuotePaused] = useState(false);
   const [activeTab, setActiveTab] = useState<'GVCN' | 'ADMIN'>('GVCN');
 
   // GVCN Form State: Tên Lớp & Tên GVCN (Mặc định rỗng: "Chọn tên lớp")
@@ -455,6 +456,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
           fetchPriority="high"
           className="siso-login-banner"
         />
+        <div className="siso-login-quote">
+          <div className="siso-login-quote-track">
+            <p className="siso-login-quote-text" data-paused={quotePaused}>
+              “Có công mài sắt, có ngày nên kim.”
+            </p>
+          </div>
+          <button
+            type="button"
+            className="siso-login-quote-toggle"
+            aria-pressed={quotePaused}
+            aria-label="Tạm dừng chữ chạy"
+            onClick={() => setQuotePaused((paused) => !paused)}
+          >
+            <span aria-hidden="true">{quotePaused ? '▶' : 'Ⅱ'}</span>
+          </button>
+        </div>
       </header>
 
       <main className="siso-login-main relative z-20 flex-1">
