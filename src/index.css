@@ -418,7 +418,7 @@
   }
   @media (max-width: 639px) {
     .siso-login-header { padding: calc(8px + env(safe-area-inset-top)) 12px 0; }
-    .siso-login-banner { aspect-ratio: 3 / 1; object-fit: cover; object-position: 16% center; border-radius: 12px; }
+    .siso-login-banner { border-radius: 12px; }
     .siso-login-main { padding: 12px 12px 16px; }
     .siso-login-card-inner { padding: 20px 16px; }
     .login-form-heading, .siso-role-switch { margin-bottom: 16px; }
