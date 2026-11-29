@@ -464,6 +464,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
       <main className="siso-login-main relative z-20 flex-1">
         <div className="siso-login-stage">
+          <img
+            src="/login-attendance-banner.webp"
+            alt="Điểm danh học sinh – Trường PTDTBT THCS Xa Dung"
+            width="1600"
+            height="330"
+            className="col-span-full block h-auto w-full rounded-xl"
+          />
           <section className="siso-login-intro" aria-label="Giới thiệu ứng dụng">
             <p className="siso-eyebrow">QUẢN LÝ SĨ SỐ HỌC SINH</p>
             <h2>Mỗi ngày đến lớp,<br />một báo cáo rõ ràng.</h2>
