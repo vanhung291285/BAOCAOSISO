@@ -446,31 +446,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
   return (
     <div className="siso-login relative flex w-full flex-col justify-between font-sans">
-      <header className="siso-login-header relative z-20 flex w-full items-center justify-between gap-4">
-        <div className="school-login-brand">
-          <img src="/school-xa-dung-logo.webp" width="72" height="72" alt="Logo Trường PTDTBT THCS Xa Dung - xã Xa Dung - tỉnh Điện Biên" className="school-login-logo" />
-          <div className="school-login-identity">
-            <p>TRƯỜNG PTDTBT THCS XA DUNG</p>
-            <span>Xã Xa Dung · Tỉnh Điện Biên</span>
-          </div>
-        </div>
-
-        {/* School Year indicator badge */}
-        <div className="hidden sm:flex items-center gap-2 bg-slate-900/60 backdrop-blur-md px-3 py-1 rounded-full border border-slate-700/60 text-slate-300 text-xs">
-          <Calendar className="w-3.5 h-3.5 text-teal-400" />
-          <span>Năm học {activeYear?.name || '2026-2027'}</span>
-        </div>
+      <header className="siso-login-header relative z-20 w-full">
+        <img
+          src="/login-attendance-banner.webp"
+          alt="Điểm danh học sinh – Trường PTDTBT THCS Xa Dung"
+          width="1600"
+          height="330"
+          fetchPriority="high"
+          className="siso-login-banner"
+        />
       </header>
 
       <main className="siso-login-main relative z-20 flex-1">
         <div className="siso-login-stage">
-          <img
-            src="/login-attendance-banner.webp"
-            alt="Điểm danh học sinh – Trường PTDTBT THCS Xa Dung"
-            width="1600"
-            height="330"
-            className="col-span-full block h-auto w-full rounded-xl"
-          />
           <section className="siso-login-intro" aria-label="Giới thiệu ứng dụng">
             <p className="siso-eyebrow">QUẢN LÝ SĨ SỐ HỌC SINH</p>
             <h2>Mỗi ngày đến lớp,<br />một báo cáo rõ ràng.</h2>
@@ -487,7 +475,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             {/* Card trắng bên trong: kích thước gọn gàng, không bị thô dày */}
             <div className="siso-login-card-inner w-full rounded-[inherit] bg-white">
               <div className="login-form-heading">
-                <p>CỔNG BÁO CÁO NHÀ TRƯỜNG</p>
+                <p className="siso-login-year">
+                  <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                  Năm học {activeYear?.name || '2026-2027'}
+                </p>
                 <h1>Đăng nhập</h1>
                 <span>{activeTab === 'GVCN' ? 'Chọn lớp để vào màn hình báo cáo sĩ số.' : 'Dành cho Ban Giám hiệu và quản trị viên.'}</span>
               </div>
