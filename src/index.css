@@ -370,7 +370,20 @@
 }
 /* Refined school portal login. */
 @media screen {
-  .siso-login { background: linear-gradient(180deg, #e3f3fc, #f3f8fc 420px); color: #20354b; }
+  .siso-login {
+    --login-divider: linear-gradient(90deg, #c9e3f1, #4da3c5 36%, #3e9e9b 64%, #c9e3f1);
+    background: linear-gradient(180deg, #e3f3fc, #f3f8fc 420px);
+    color: #20354b;
+  }
+  .siso-login-header::after, .siso-login-footer::before {
+    content: '';
+    display: block;
+    height: 2px;
+    border-radius: 999px;
+    background: var(--login-divider);
+  }
+  .siso-login-header::after { margin-top: 12px; }
+  .siso-login-footer::before { max-width: 1132px; margin: 0 auto 12px; }
   .siso-login-header { max-width: 1384px; padding: calc(12px + env(safe-area-inset-top)) 24px 0; }
   .siso-login-banner { display: block; width: 100%; height: auto; border-radius: 18px; box-shadow: 0 6px 24px #174b701c; }
   .siso-login-main { width: min(100%, 1180px); min-height: 0; padding: 24px 24px 20px; align-items: flex-start; }
@@ -404,7 +417,11 @@
   .login-other-options summary { cursor: pointer; padding: 12px 4px; }
   .login-other-options > div { margin-top: 8px; }
   .login-other-options button { min-height: 40px; min-width: 40px; }
-  .login-school-links { grid-column: 1 / -1; border-top: 1px solid #dce5ed; padding-top: 20px; }
+  .login-school-links {
+    grid-column: 1 / -1;
+    padding-top: 20px;
+    background: var(--login-divider) top / 100% 2px no-repeat;
+  }
   .login-school-links h2 { text-align: left; color: #62778c; font-size: 11px; margin-bottom: 12px; }
   .login-school-links > div { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
   .login-school-links a { background: white; border: 1px solid #dce5ed; color: #34536d; min-height: 52px; padding: 12px 16px; }
