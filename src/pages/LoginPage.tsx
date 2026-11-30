@@ -482,15 +482,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             {/* Card trắng bên trong: kích thước gọn gàng, không bị thô dày */}
             <div className="siso-login-card-inner w-full rounded-[inherit] bg-white">
               <div className="login-form-heading">
-                <div className="mb-3 flex items-center gap-2.5">
+                <div className="mb-4 flex items-center gap-3 sm:gap-4">
                   <img
                     src={settings?.logo_url || '/school-xa-dung-logo.webp'}
                     alt=""
-                    width={40}
-                    height={40}
-                    className="size-10 shrink-0 object-contain"
+                    width={88}
+                    height={88}
+                    className="size-[72px] shrink-0 object-contain sm:size-[88px]"
                   />
-                  <p className="min-w-0 break-words text-sm font-bold text-slate-800">
+                  <p className="min-w-0 break-words text-sm font-bold leading-snug text-slate-800 sm:text-base">
                     {settings?.school_name || settings?.short_name || 'Trường PTDTBT THCS Xa Dung'}
                   </p>
                 </div>
