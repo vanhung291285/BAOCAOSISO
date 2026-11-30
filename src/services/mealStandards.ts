@@ -60,7 +60,7 @@ export function boardingCountsByCampus(classes: ClassItem[], students: Student[]
   return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
 }
 
-export function mealStandardForDay(day: number, overrides?: MealPortionOverrides) {
+export function mealStandardForDay(day: number, overrides?: MealPortionOverrides, date?: string) {
   const serves = day >= 1 && day <= 5;
   const noodleDay = day === 2 || day === 4;
   const ingredients: Ingredient[] = [
@@ -71,7 +71,7 @@ export function mealStandardForDay(day: number, overrides?: MealPortionOverrides
     ['Gạo tẻ (được cấp)', 'kg', null, [noodleDay ? 0 : .180, .180, .180]],
     ...(menus[day] || []),
   ];
-  const customRows = new Map(Object.entries(overrides?.[String(day)] ?? {}));
+  const customRows = new Map(Object.entries({ ...overrides?.[String(day)], ...(date ? overrides?.[date] : undefined) }));
   const defaultNames = new Set(ingredients.map(([name]) => name));
   for (const [name, custom] of customRows) {
     if (!defaultNames.has(name) && custom.unit && !custom.removed) {
@@ -116,8 +116,9 @@ export function kitchenIngredients(
   day: number,
   servings: { breakfast: number; lunch: number; dinner: number },
   overrides?: MealPortionOverrides,
+  date?: string,
 ) {
-  const standard = mealStandardForDay(day, overrides);
+  const standard = mealStandardForDay(day, overrides, date);
   const counts = [servings.breakfast, servings.lunch, servings.dinner];
   const missingMeals = MEALS.filter((_, meal) => counts[meal] > 0 &&
     !standard.ingredients.some(item => item.quantities[meal] > 0));

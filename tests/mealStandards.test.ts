@@ -74,3 +74,17 @@ test('adds and removes ingredients for one weekday and keeps unlike units separa
   assert.equal(weekly.find(row => row.name === 'Trứng gà ta')?.quantity, 4);
   assert.deepEqual(weekly.filter(row => row.name === 'Sữa').map(row => row.unit), ['hộp', 'lít']);
 });
+
+test('uses the dated menu for daily kitchen reports without changing the weekly template', () => {
+  const overrides = {
+    '1': { 'Trứng gà ta': { quantities: [0, 2, 0] } },
+    '2026-11-30': { 'Trứng gà ta': { removed: true }, 'Sữa': { unit: 'hộp', price: 5000, quantities: [1, 0, 0] } },
+  };
+  const meals = { breakfast: 17, lunch: 22, dinner: 0 };
+  const daily = kitchenIngredients(1, meals, overrides, '2026-11-30').ingredients;
+  assert.equal(daily.some(row => row.name === 'Trứng gà ta'), false);
+  assert.equal(daily.find(row => row.name === 'Sữa')?.cost, 85000);
+  const following = kitchenIngredients(1, meals, overrides, '2026-12-07').ingredients;
+  assert.equal(following.find(row => row.name === 'Trứng gà ta')?.total, 44);
+  assert.equal(weeklyIngredientStandards(overrides).some(row => row.name === 'Sữa'), false);
+});
