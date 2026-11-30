@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { classReportMonthRange, monthlyClassReportText } from '../services/classReportPeriod';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useSchool } from '../contexts/SchoolContext';
 import { useAuth } from '../contexts/AuthContext';
 import { StorageService, subscribeRealtime } from '../services/storage';
-import { Student, ClassItem, DailyReport, DailyReportValue, BoardingDailyReport, Profile, IndicatorGroup } from '../types';
+import { Student, ClassItem, Profile } from '../types';
 import { getTodayDateStr, formatDateVN, formatDayMonthVN, getSchoolWeekFromDate, getSchoolWeekInfo, DEFAULT_WEEK1_START_DATE } from '../utils/schoolWeeks';
 import { resolveTeacherName, DEFAULT_CLASS_TEACHER_MAP } from '../utils/exportAttendanceStandardExcel';
 import { matchClassReport, isStudentBoarding } from '../utils/studentUtils';
@@ -134,7 +135,13 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
   const [remarksPeriod, setRemarksPeriod] = useState<'MONTH' | 'SEMESTER' | 'WEEK'>('MONTH');
 
   // Selected Week Info
-  const todayStr = useMemo(() => getTodayDateStr(), []);
+  const [todayStr, setTodayStr] = useState(getTodayDateStr);
+  useEffect(() => {
+    const refreshDate = () => setTodayStr(getTodayDateStr());
+    const timer = window.setInterval(refreshDate, 15000);
+    window.addEventListener('focus', refreshDate);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', refreshDate); };
+  }, []);
   const week1Start = settings?.week1_start_date || DEFAULT_WEEK1_START_DATE;
   const currentWeekInfo = useMemo(() => getSchoolWeekFromDate(todayStr, week1Start), [todayStr, week1Start]);
 
@@ -142,14 +149,16 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
   const activeWeekInfo = useMemo(() => getSchoolWeekInfo(selectedWeekNum, week1Start), [selectedWeekNum, week1Start]);
 
   // Selected Month
-  const [selectedMonth, setSelectedMonth] = useState<string>(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  });
+  const [chosenMonth, setSelectedMonth] = useState('');
+  const selectedMonth = chosenMonth || todayStr.slice(0, 7);
+  const monthRange = useMemo(() => classReportMonthRange(selectedMonth, todayStr), [selectedMonth, todayStr]);
 
   // Loaded Class Data State
   const [aiError, setAiError] = useState('');
   const [loadingStats, setLoadingStats] = useState(false);
+  const [loadedScope, setLoadedScope] = useState('');
+  const statsRequest = useRef(0);
+  const reportRequest = useRef(0);
   const [classStudents, setClassStudents] = useState<Student[]>([]);
   const [attendanceData, setAttendanceData] = useState<{
     totalStudents: number;
@@ -170,12 +179,14 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
     totalLunch: number;
     totalDinner: number;
     totalMeals: number;
+    reportedDays: number;
   }>({
     totalBoarding: 0,
     totalBreakfast: 0,
     totalLunch: 0,
     totalDinner: 0,
     totalMeals: 0,
+    reportedDays: 0,
   });
   const [absentStudentsList, setAbsentStudentsList] = useState<
     Array<{ studentName: string; absentCount: number; reasons: string[]; address: string; isBoarding: boolean }>
@@ -327,65 +338,45 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
       return `${activeWeekInfo.label} (${formatDayMonthVN(activeWeekInfo.startDate)} - ${formatDayMonthVN(activeWeekInfo.endDate)})`;
     }
     const [y, m] = selectedMonth.split('-');
-    return `Tháng ${m}/${y}`;
-  }, [periodType, activeWeekInfo, selectedMonth]);
+    return monthRange ? `Tháng ${m}/${y} (từ ${formatDateVN(monthRange.start)} đến ${formatDateVN(monthRange.end)})` : `Tháng ${m}/${y}`;
+  }, [periodType, activeWeekInfo, selectedMonth, monthRange]);
 
-  // Load Real Data for Selected Class and Period
+  const statsScope = JSON.stringify([currentClass.id, periodType, currentPeriodLabel]);
   const loadClassData = useCallback(async () => {
+    const request = ++statsRequest.current;
     setLoadingStats(true);
+    setAiError('');
     try {
-      const allStudents = await StorageService.getStudents();
-      const studentsOfClass = allStudents.filter(
-        (s) => s.class_id === currentClass.id || s.class_id === currentClass.class_name || matchClassReport(s.class_id, currentClass)
-      );
+      const range = periodType === 'MONTH' ? monthRange : { start: activeWeekInfo.startDate, end: activeWeekInfo.endDate };
+      if (!range) throw new Error('Chọn tháng báo cáo từ tháng hiện tại trở về trước.');
+      const [allStudents, reportData] = await Promise.all([
+        StorageService.getStudents(),
+        StorageService.loadClassReportPeriod(currentClass, range.start, range.end),
+      ]);
+      if (request !== statsRequest.current) return;
+      const studentsOfClass = allStudents.filter(s => matchClassReport(s.class_id, currentClass));
       setClassStudents(studentsOfClass);
-
-      let startDate = activeWeekInfo.startDate;
-      let endDate = activeWeekInfo.endDate;
-
-      if (periodType === 'MONTH') {
-        const [y, m] = selectedMonth.split('-').map(Number);
-        const lastDay = new Date(y, m, 0).getDate();
-        startDate = `${selectedMonth}-01`;
-        endDate = `${selectedMonth}-${String(lastDay).padStart(2, '0')}`;
+      function submittedByDate<T extends { status: string; updated_at?: string }>(rows: T[], dateOf: (row: T) => string) {
+        const unique = new Map<string, T>();
+        for (const row of rows) {
+          if (!['SUBMITTED', 'LOCKED'].includes(row.status)) continue;
+          const date = dateOf(row).split('T')[0];
+          const previous = unique.get(date);
+          if (!previous || (row.updated_at || '') > (previous.updated_at || '')) unique.set(date, row);
+        }
+        return [...unique.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, row]) => row);
       }
+      const classReports = submittedByDate(reportData.reports, row => row.report_date);
+      const classBoardingReports = submittedByDate(reportData.boarding, row => row.date).filter(row =>
+        [row.total_boarding_students, row.breakfast_count, row.lunch_count, row.dinner_count]
+          .every(value => Number.isSafeInteger(value) && value >= 0) &&
+        [row.breakfast_count, row.lunch_count, row.dinner_count].every(value => value <= row.total_boarding_students));
+      const allValues = reportData.values;
 
-      // Query Daily Reports from Local Storage
-      const rawReports = localStorage.getItem('sso_daily_reports_v1');
-      const allReports: DailyReport[] = rawReports ? JSON.parse(rawReports) : [];
-      const rawValues = localStorage.getItem('sso_daily_report_values_v1');
-      const allValues: DailyReportValue[] = rawValues ? JSON.parse(rawValues) : [];
-
-      const classReports = allReports.filter((r) => {
-        if (!r || !r.report_date || !['SUBMITTED','LOCKED'].includes(r.status)) return false;
-        const cleanD = String(r.report_date).split('T')[0];
-        const matchCls = matchClassReport(r.class_id, currentClass.id, currentClass.class_name);
-        return matchCls && cleanD >= startDate && cleanD <= endDate;
-      });
-
-      // Query Boarding Reports
-      const rawBoarding = localStorage.getItem('sso_boarding_daily_reports_v1');
-      const allBoarding: BoardingDailyReport[] = rawBoarding ? JSON.parse(rawBoarding) : [];
-      const classBoardingReports = allBoarding.filter((b) => {
-        if (!b || !b.date) return false;
-        const cleanD = String(b.date).split('T')[0];
-        const matchCls = matchClassReport(b.class_id, currentClass.id, currentClass.class_name);
-        return matchCls && cleanD >= startDate && cleanD <= endDate;
-      });
-
-      // Get indicator groups to accurately identify whole class vs. boarding indicators
-      const rawIndicators = localStorage.getItem('sso_indicator_groups_v1');
-      const indicators: IndicatorGroup[] = rawIndicators ? JSON.parse(rawIndicators) : [];
-      const mainIndicator = indicators.find(
-        (i) =>
-          i.code === 'ALL' ||
-          i.id === 'ig_all' ||
-          i.id === 'ig_1' ||
-          i.name.toLowerCase().includes('toàn trường') ||
-          i.name.toLowerCase().includes('toàn lớp') ||
-          i.name.toLowerCase().includes('tất cả') ||
-          i.name.toLowerCase().includes('sĩ số')
-      );
+      const indicators = await StorageService.getIndicatorGroups();
+      if (request !== statsRequest.current) return;
+      const mainIndicator = indicators.find(i => i.code === 'ALL' || i.id === 'ig_all')
+        ?? indicators.find(i => /toàn lớp|tất cả|tổng sĩ số/i.test(i.name));
       const boardingIndicator = indicators.find(
         (i) =>
           i.id === 'ig_boarding' ||
@@ -408,7 +399,7 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
         const rVals = allValues.filter((v) => v.report_id === r.id);
         
         // Strictly select main indicator group for whole class attendance (exclude boarding sub-groups)
-        let mainVal = rVals.find(
+        const mainVal = rVals.find(
           (v) =>
             v.indicator_group_id === mainIndicator?.id ||
             v.indicator_group_id === 'ig_all' ||
@@ -416,38 +407,13 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
             v.indicator_group_id === 'ig_1'
         );
 
-        if (!mainVal) {
-          const nonBoardingVals = rVals.filter(
-            (v) =>
-              v.indicator_group_id !== boardingIndicator?.id &&
-              v.indicator_group_id !== 'ig_boarding_half' &&
-              v.indicator_group_id !== 'ig_boarding'
-          );
-          if (nonBoardingVals.length > 0) {
-            mainVal = nonBoardingVals.reduce((max, v) => (v.total_count > max.total_count ? v : max), nonBoardingVals[0]);
-          } else if (rVals.length > 0) {
-            mainVal = rVals.reduce((max, v) => (v.total_count > max.total_count ? v : max), rVals[0]);
-          }
-        }
-
-        // Determine actual daily total class size (whole class, e.g. 36)
-        const total = (mainVal && mainVal.total_count > 0)
-          ? mainVal.total_count
-          : Math.max(
-              studentsOfClass.length,
-              (currentClass as any).student_count || 0,
-              (currentClass as any).total_students || 0,
-              0
-            );
-
-        if (total > maxReportedTotal) {
-          maxReportedTotal = total;
-        }
-
-        const absent = mainVal?.absent_count !== undefined 
-          ? mainVal.absent_count 
-          : (Array.isArray(r.absent_students) ? r.absent_students.length : 0);
-        const present = Math.max(0, total - absent);
+        if (!mainVal || !Number.isSafeInteger(mainVal.total_count) || mainVal.total_count <= 0 ||
+            !Number.isSafeInteger(mainVal.absent_count) || mainVal.absent_count < 0 ||
+            mainVal.absent_count > mainVal.total_count) return;
+        const total = mainVal.total_count;
+        maxReportedTotal = Math.max(maxReportedTotal, total);
+        const absent = mainVal.absent_count;
+        const present = total - absent;
         const rate = total > 0 ? Math.round((present / total) * 1000) / 10 : 0;
 
         sumTotal += total;
@@ -484,17 +450,17 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
         }
       });
 
-      const dayCount = Math.max(1, classReports.length);
+      const dayCount = Math.max(1, dayByDay.length);
       const totalStudents = Math.max(
         studentsOfClass.length,
         maxReportedTotal,
         (currentClass as any).student_count || 0,
         (currentClass as any).total_students || 0,
-        classReports.length > 0 ? Math.round(sumTotal / dayCount) : 0,
+        dayByDay.length > 0 ? Math.round(sumTotal / dayCount) : 0,
         0
       );
-      const avgPresent = classReports.length > 0 ? Math.round((sumPresent / dayCount) * 10) / 10 : 0;
-      const avgAbsent = classReports.length > 0 ? Math.round((sumAbsent / dayCount) * 10) / 10 : 0;
+      const avgPresent = dayByDay.length > 0 ? Math.round((sumPresent / dayCount) * 10) / 10 : 0;
+      const avgAbsent = dayByDay.length > 0 ? Math.round((sumAbsent / dayCount) * 10) / 10 : 0;
       const overallRate = sumTotal > 0 ? Math.round((sumPresent / sumTotal) * 1000) / 10 : 0;
 
       setAttendanceData({
@@ -542,6 +508,7 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
         totalLunch: totLu,
         totalDinner: totDi,
         totalMeals,
+        reportedDays: classBoardingReports.length,
       });
 
       // Prepare Absent Details
@@ -559,19 +526,29 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
       absentList.sort((a, b) => b.absentCount - a.absentCount);
       setAbsentStudentsList(absentList);
       setSpecialNotesList(specialNotes);
+      setLoadedScope(statsScope);
     } catch (err) {
-      console.warn('Load class data error:', err);
+      if (request === statsRequest.current) {
+        setLoadedScope('');
+        setAiError(err instanceof Error ? err.message : 'Không tải được dữ liệu báo cáo.');
+      }
     } finally {
-      setLoadingStats(false);
+      if (request === statsRequest.current) setLoadingStats(false);
     }
-  }, [currentClass, periodType, activeWeekInfo, selectedMonth]);
+  }, [currentClass, periodType, activeWeekInfo, monthRange, statsScope]);
 
   useEffect(() => {
-    loadClassData();
+    setGeneratedReport(null);
+    setEditableDocText('');
+    setIsGeneratingReport(false);
+    void loadClassData();
+    return () => { statsRequest.current++; reportRequest.current++; };
   }, [loadClassData]);
 
   // Generate Report via AI Service (server API)
   const handleGenerateAIReport = async () => {
+    if (loadingStats || loadedScope !== statsScope) return;
+    const request = ++reportRequest.current;
     setAiError('');
     setGeneratedReport(null);
     setEditableDocText('');
@@ -592,14 +569,17 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
         tone: reportTone,
       });
 
-      if (data) {
+      if (data && request === reportRequest.current) {
         setGeneratedReport(data);
-        setEditableDocText(data.fullDocumentText || '');
+        setEditableDocText(periodType === 'MONTH'
+          ? monthlyClassReportText(currentPeriodLabel, currentClass.class_name, teacherName, attendanceData,
+            boardingData, absentStudentsList, specialNotesList, data.recommendationsToBGH)
+          : data.fullDocumentText || '');
       }
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'Chưa tạo được báo cáo AI.');
+      if (request === reportRequest.current) setAiError(err instanceof Error ? err.message : 'Chưa tạo được báo cáo AI.');
     } finally {
-      setIsGeneratingReport(false);
+      if (request === reportRequest.current) setIsGeneratingReport(false);
     }
   };
 
@@ -610,7 +590,7 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
     setIsGeneratingRemarks(true);
     setCopiedAllRemarks(false);
     try {
-      if (!classStudents.length || !attendanceData.dayByDay.length) throw new Error('Chưa có danh sách học sinh hoặc báo cáo đã gửi trong kỳ đã chọn.');
+      if (loadingStats || loadedScope !== statsScope || !classStudents.length || !attendanceData.dayByDay.length) throw new Error('Chưa có danh sách học sinh hoặc báo cáo đã gửi trong kỳ đã chọn.');
       const effectiveStudents = classStudents;
       const studentsToEvaluate = effectiveStudents.map((s) => {
         const absentMatch = absentStudentsList.find((a) => a.studentName.toLowerCase() === s.full_name.toLowerCase());
@@ -903,12 +883,15 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
                     </span>
                   </div>
                 ) : (
-                  <input
+                  <div className="flex flex-wrap items-center gap-2"><input
                     type="month"
+                    max={todayStr.slice(0, 7)}
                     value={selectedMonth}
-                    onChange={(e) => setSelectedMonth(e.target.value)}
+                    onChange={(e) => setSelectedMonth(e.target.value === todayStr.slice(0, 7) ? '' : e.target.value)}
                     className="bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-lg px-2.5 py-1.5"
-                  />
+                  />{monthRange && <span className="text-xs text-slate-600">
+                    {formatDateVN(monthRange.start)} – {formatDateVN(monthRange.end)}
+                  </span>}</div>
                 )}
               </div>
 
@@ -936,12 +919,12 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
               </div>
               <div className="p-3 bg-emerald-50 border border-emerald-100 rounded-lg">
                 <div className="text-xs font-medium text-emerald-700">Chấm ăn Bán trú</div>
-                <div className="text-xl font-black text-emerald-900 mt-0.5">{boardingData.totalMeals} suất</div>
+                <div className="text-xl font-black text-emerald-900 mt-0.5">{boardingData.reportedDays ? `${boardingData.totalMeals} suất` : 'Chưa có báo ăn'}</div>
                 <div className="text-[11px] text-emerald-600">{boardingData.totalBoarding} học sinh bán trú</div>
               </div>
               <div className="p-3 bg-amber-50 border border-amber-100 rounded-lg">
                 <div className="text-xs font-medium text-amber-700">Số lượt vắng học</div>
-                <div className="text-xl font-black text-amber-900 mt-0.5">{absentStudentsList.length} em</div>
+                <div className="text-xl font-black text-amber-900 mt-0.5">{attendanceData.dayByDay.reduce((sum, day) => sum + day.absent, 0)} lượt</div>
                 <div className="text-[11px] text-amber-600">Vắng TB: {attendanceData.avgAbsent} HS/ngày</div>
               </div>
               <div className="p-3 bg-purple-50 border border-purple-100 rounded-lg">
@@ -955,7 +938,7 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
             <div className="flex items-center justify-end pt-2">
               <button
                 type="button"
-                disabled={isGeneratingReport}
+                disabled={isGeneratingReport || loadingStats || loadedScope !== statsScope}
                 onClick={handleGenerateAIReport}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold text-sm shadow-md transition-all disabled:opacity-50"
               >

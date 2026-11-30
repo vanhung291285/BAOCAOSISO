@@ -210,8 +210,8 @@ export function coalesceRequest<T>(key: string, fetcher: () => Promise<T>): Prom
  * Chỉ một bộ yêu cầu Supabase cho mỗi khoảng ngày, có phân trang và kiểm lỗi.
  * Toàn bộ kết quả phải tải đủ trước khi hợp nhất vào cache trình duyệt.
  */
-async function fetchReportWindow(startDate: string, endDate: string, forceFresh = false): Promise<{ reports: DailyReport[]; values: DailyReportValue[] }> {
-  const cacheKey = `report_window:${startDate}:${endDate}`;
+async function fetchReportWindow(startDate: string, endDate: string, forceFresh = false, classIds?: string[]): Promise<{ reports: DailyReport[]; values: DailyReportValue[] }> {
+  const cacheKey = `report_window:${startDate}:${endDate}${classIds ? JSON.stringify(classIds) : ''}`;
   // Khi người dùng bấm Làm mới hay tab được kích hoạt, luôn lấy từ máy chủ.
   // Không gộp truy vấn buộc làm mới với truy vấn cũ đang chạy.
   const cached = !forceFresh ? getCached<{ reports: DailyReport[]; values: DailyReportValue[] }>(cacheKey) : null;
@@ -223,11 +223,10 @@ async function fetchReportWindow(startDate: string, endDate: string, forceFresh 
     const pageSize = 500;
     const reports: DailyReport[] = [];
     for (let page = 0; page < 500; page++) {
-      const { data, error } = await supabase.from('daily_reports')
-        .select('*')
-        .gte('report_date', startDate)
-        .lte('report_date', endDate)
-        .order('id', { ascending: true })
+      const query = supabase.from('daily_reports').select('*')
+        .gte('report_date', startDate).lte('report_date', endDate);
+      if (classIds) query.in('class_id', classIds);
+      const { data, error } = await query.order('id', { ascending: true })
         .range(page * pageSize, (page + 1) * pageSize - 1);
       if (error) throw new Error(`Không tải được báo cáo sĩ số: ${error.message}`);
       if (!data) throw new Error('Supabase không trả dữ liệu báo cáo hợp lệ.');
@@ -3274,6 +3273,22 @@ export const StorageService = {
   },
 
   // Supabase is authoritative for shared attendance data. LocalStorage is only a cache.
+  async loadClassReportPeriod(classItem: ClassItem, startDate: string, endDate: string) {
+    const client = getSupabaseClient();
+    if (!client) throw new Error('Chưa có kết nối Supabase để tải báo cáo của lớp.');
+    const ids = [...new Set([classItem.id, classItem.class_name]
+      .filter((value): value is string => Boolean(value))
+      .flatMap(value => [value, value.toLowerCase(), value.toUpperCase()]))];
+    const [attendance, boarding] = await Promise.all([
+      fetchReportWindow(startDate, endDate, true, ids),
+      client.from('boarding_reports')
+        .select('id,class_id,date,status,total_boarding_students,breakfast_count,lunch_count,dinner_count,updated_at')
+        .in('class_id', ids).gte('date', startDate).lte('date', endDate),
+    ]);
+    if (boarding.error) throw new Error(`Không tải được báo ăn: ${boarding.error.message}`);
+    return { ...attendance, boarding: (boarding.data ?? []) as BoardingDailyReport[] };
+  },
+
   async getAllDailyReports(): Promise<DailyReport[]> {
     ensureInitialized();
     const rows = await this.fetchAllRowsFromCloud('daily_reports');
