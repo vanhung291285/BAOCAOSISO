@@ -1,3 +1,4 @@
+import type { MealPortionOverrides } from '../types';
 import { boardingCountsByCampus, mealStandardForDay, weeklyIngredientStandards, weeklyOrderQuantity, MEALS, MEAL_BUDGET } from '../services/mealStandards';
 import {plannedMeals} from '../services/mealPlanning';
 import {StorageService} from '../services/storage';
@@ -35,7 +36,7 @@ interface MealForecastData {
 }
 
 export const AIBoardingMealForecastTab: React.FC = () => {
-  const { settings, activeYear, students, classes, campuses } = useSchool();
+  const { settings, activeYear, students, classes, campuses, updateSettings } = useSchool();
   const { currentUser, isBGH, isAdmin } = useAuth();
 
   const [isLoading, setIsLoading] = useState(false);
@@ -50,7 +51,38 @@ export const AIBoardingMealForecastTab: React.FC = () => {
     (currentUser?.role!=='GVCN'||c.homeroom_teacher_id===currentUser.id||!!currentUser.assigned_class_id&&matchClassReport(currentUser.assigned_class_id,c))),[classes,activeYear?.id,currentUser?.id,currentUser?.role,currentUser?.assigned_class_id]);
   const campusCounts = useMemo(() => boardingCountsByCampus(scope, students, campuses), [scope, students, campuses]);
   const totalBoardingStudents = campusCounts.reduce((sum, campus) => sum + campus.students, 0);
-  const standard = mealStandardForDay(menuDay);
+  const [draft, setDraft] = useState<MealPortionOverrides | null>(null);
+  const [savingStandards, setSavingStandards] = useState(false);
+  const [standardMessage, setStandardMessage] = useState('');
+  const savedOverrides = settings?.meal_portion_overrides;
+  const overrides = { ...savedOverrides, ...Object.fromEntries(Object.entries(draft ?? {}).map(([day, rows]) =>
+    [day, { ...savedOverrides?.[day], ...rows }])) };
+  const standard = mealStandardForDay(menuDay, overrides);
+  const editRow = (row: typeof standard.ingredients[number], change: { quantities?: number[]; price?: number | null }) => {
+    if (!isAdmin && !isBGH) return;
+    setStandardMessage('');
+    setDraft(previous => ({
+      ...previous,
+      [String(menuDay)]: {
+        ...previous?.[String(menuDay)],
+        [row.name]: { quantities: row.quantities, price: row.price, ...change },
+      },
+    }));
+  };
+  const saveStandards = async () => {
+    if ((!isAdmin && !isBGH) || !draft || savingStandards) return;
+    setSavingStandards(true);
+    setStandardMessage('');
+    try {
+      await updateSettings({ meal_portion_overrides: overrides });
+      setDraft(null);
+      setStandardMessage('Đã lưu định mức khẩu phần và đơn giá.');
+    } catch (error) {
+      setStandardMessage(error instanceof Error ? error.message : 'Không lưu được định mức.');
+    } finally {
+      setSavingStandards(false);
+    }
+  };
   const menuLabel = menuDay === 0 ? 'Chủ nhật' : `Thứ ${menuDay + 1}`;
   const budgetPerStudent = standard.budgets.reduce((sum, budget) => sum + budget, 0);
   const selectedCampus = campusCounts.find(campus => campus.id === campusId);
@@ -60,9 +92,13 @@ export const AIBoardingMealForecastTab: React.FC = () => {
     return { ...item, perStudent: item.price === null ? null : quantity * item.price,
       totalQuantity: quantity * planningStudents };
   });
+  const foodPerMeal = MEALS.map((_, meal) => ingredientRows.reduce(
+    (sum, row) => sum + row.quantities[meal] * (row.price ?? 0), 0,
+  ));
+  const foodPerStudent = foodPerMeal.reduce((sum, amount) => sum + amount, 0);
   const money = (amount: number) => amount.toLocaleString('vi-VN', { maximumFractionDigits: 0 });
   const quantityText = (quantity: number) => quantity.toLocaleString('vi-VN', { maximumFractionDigits: 4 });
-  const weeklyOrders = weeklyIngredientStandards().map(item => {
+  const weeklyOrders = weeklyIngredientStandards(overrides).map(item => {
     const groups = campusCounts.map(campus => {
       const key = JSON.stringify([campus.id, item.name]);
       const adjustment = orderAdjustments[key] ?? { stock: 0, extra: 0 };
@@ -133,7 +169,12 @@ export const AIBoardingMealForecastTab: React.FC = () => {
       'Sáng (đ)': campus.students * standard.budgets[0],
       'Trưa (đ)': campus.students * standard.budgets[1],
       'Tối (đ)': campus.students * standard.budgets[2],
-      'Đồng/HS': budgetPerStudent, 'Tổng (đ)': campus.students * budgetPerStudent,
+       'Đồng/HS': budgetPerStudent, 'Tổng (đ)': campus.students * budgetPerStudent,
+      'Nguyên liệu sáng (đ)': foodPerMeal[0] * campus.students,
+      'Nguyên liệu trưa (đ)': foodPerMeal[1] * campus.students,
+      'Nguyên liệu tối (đ)': foodPerMeal[2] * campus.students,
+      'Nguyên liệu (đ/HS)': foodPerStudent,
+      'Tổng tiền nguyên liệu (đ)': foodPerStudent * campus.students,
     }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(budgets), 'Dinh_muc_phan_hieu');
     const ingredients = campusCounts.flatMap(campus => standard.ingredients.map(item => {
@@ -141,6 +182,9 @@ export const AIBoardingMealForecastTab: React.FC = () => {
       return { 'Thực đơn': menuLabel, 'Phân hiệu': campus.name, 'HS bán trú': campus.students, 'Nguyên liệu': item.name,
         'ĐVT': item.unit, 'Sáng/HS': item.quantities[0], 'Trưa/HS': item.quantities[1],
         'Tối/HS': item.quantities[2], 'Đơn giá': item.price ?? 'Được cấp',
+         'Tiền sáng/HS': item.price === null ? '' : item.quantities[0] * item.price,
+        'Tiền trưa/HS': item.price === null ? '' : item.quantities[1] * item.price,
+        'Tiền tối/HS': item.price === null ? '' : item.quantities[2] * item.price,
         'Đồng/HS': item.price === null ? '' : total * item.price,
         'Tổng lượng': total * campus.students,
         'Thành tiền': item.price === null ? '' : total * campus.students * item.price };
@@ -329,7 +373,7 @@ export const AIBoardingMealForecastTab: React.FC = () => {
         <div className="overflow-x-auto">
           <table className="w-full text-sm whitespace-nowrap">
             <thead className="bg-slate-100 text-left"><tr>
-              {['Phân hiệu', 'HS bán trú', ...MEALS.map(meal => `${meal} (đ)`), 'Đồng/HS', 'Tổng định mức (đ)'].map(label =>
+              {['Phân hiệu', 'HS bán trú', ...MEALS.map(meal => `${meal} (đ)`), 'Đồng/HS', 'Tổng định mức (đ)', 'Tiền thực phẩm (đ/HS)', 'Tổng tiền thực phẩm (đ)'].map(label =>
                 <th key={label} className="px-3 py-2">{label}</th>)}
             </tr></thead>
             <tbody>
@@ -340,12 +384,23 @@ export const AIBoardingMealForecastTab: React.FC = () => {
                   {standard.budgets.map((budget, meal) => <td key={meal} className="px-3 py-2">{budget ? money(budget * campus.students) : 'Không ăn'}</td>)}
                   <td className="px-3 py-2">{money(budgetPerStudent)}</td>
                   <td className="px-3 py-2 font-bold">{money(budgetPerStudent * campus.students)}</td>
+                  <td className="px-3 py-2">{money(foodPerStudent)}</td>
+                  <td className="px-3 py-2 font-bold">{money(foodPerStudent * campus.students)}</td>
                 </tr>)}
             </tbody>
           </table>
         </div>
         <details open className="space-y-3">
-          <summary className="cursor-pointer text-sm font-bold">Khẩu phần và dự trù nguyên liệu</summary>
+          <summary className="cursor-pointer text-sm font-bold">Cấu hình khẩu phần và đơn giá</summary>
+          {(isAdmin || isBGH) && <div className="flex flex-wrap items-center gap-3">
+            <button type="button" disabled={!draft || savingStandards} onClick={() => void saveStandards()}
+              className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">
+              {savingStandards ? 'Đang lưu…' : 'Lưu định mức'}
+            </button>
+            {draft && <button type="button" disabled={savingStandards}
+              onClick={() => { setDraft(null); setStandardMessage(''); }} className="px-2 py-2 text-sm underline">Bỏ thay đổi</button>}
+            {standardMessage && <span role="status" className="text-sm">{standardMessage}</span>}
+          </div>}
           <label className="text-sm">Phạm vi
             <select className="ml-2 rounded-lg border border-slate-300 p-2" value={selectedCampus ? `campus:${selectedCampus.id}` : 'all'}
               onChange={event => setCampusId(event.target.value === 'all' ? null : event.target.value.slice(7))}>
@@ -356,17 +411,44 @@ export const AIBoardingMealForecastTab: React.FC = () => {
           {ingredientRows.length ? <div className="overflow-x-auto">
             <table className="w-full text-sm whitespace-nowrap">
               <thead className="bg-slate-100 text-left"><tr>
-                {['Nguyên liệu', 'ĐVT', 'Sáng/HS', 'Trưa/HS', 'Tối/HS', 'Đơn giá (đ)', 'Đồng/HS', 'Tổng lượng', 'Thành tiền (đ)'].map(label =>
+                {['Nguyên liệu', 'ĐVT', 'Sáng/HS', 'Trưa/HS', 'Tối/HS', 'Đơn giá (đ)', 'Tiền sáng/HS', 'Tiền trưa/HS', 'Tiền tối/HS', 'Đồng/HS', 'Tổng lượng', 'Thành tiền (đ)'].map(label =>
                   <th key={label} className="px-3 py-2">{label}</th>)}
               </tr></thead>
               <tbody>{ingredientRows.map(row => <tr key={row.name} className="border-b border-slate-100">
                 <th scope="row" className="px-3 py-2 text-left">{row.name}</th><td className="px-3 py-2">{row.unit}</td>
-                {row.quantities.map((quantity, meal) => <td key={meal} className="px-3 py-2">{quantity ? quantityText(quantity) : '–'}</td>)}
-                <td className="px-3 py-2">{row.price === null ? 'Được cấp' : money(row.price)}</td>
+                {row.quantities.map((quantity, meal) => <td key={meal} className="px-3 py-2">
+                  {(isAdmin || isBGH) && standard.budgets[meal] > 0
+                    ? <input type="number" min="0" step="any" value={quantity || ''} placeholder="0"
+                        disabled={savingStandards} aria-label={`${MEALS[meal]}/HS · ${row.name}`}
+                        className="w-24 rounded border border-slate-300 px-2 py-1"
+                        onChange={event => {
+                          const value = Number(event.target.value);
+                          if (!Number.isFinite(value) || value < 0) return;
+                          editRow(row, { quantities: row.quantities.map((old, index) => index === meal ? value : old) });
+                        }} />
+                    : quantity ? quantityText(quantity) : '–'}
+                </td>)}
+                <td className="px-3 py-2">{row.price === null ? 'Được cấp' : (isAdmin || isBGH)
+                  ? <input type="number" min="0" step="1" value={row.price} disabled={savingStandards}
+                      aria-label={`Đơn giá · ${row.name}`} className="w-28 rounded border border-slate-300 px-2 py-1"
+                      onChange={event => {
+                        const value = Number(event.target.value);
+                        if (Number.isSafeInteger(value) && value >= 0) editRow(row, { price: value });
+                      }} />
+                  : money(row.price)}</td>
+                {row.quantities.map((quantity, meal) => <td key={meal} className="px-3 py-2">
+                  {row.price === null ? '–' : quantityText(quantity * row.price)}
+                </td>)}
                 <td className="px-3 py-2">{row.perStudent === null ? '–' : quantityText(row.perStudent)}</td>
                 <td className="px-3 py-2">{quantityText(row.totalQuantity)}</td>
                 <td className="px-3 py-2">{row.perStudent === null ? '–' : money(row.perStudent * planningStudents)}</td>
               </tr>)}</tbody>
+              <tfoot className="bg-emerald-50 font-bold"><tr>
+                <th scope="row" colSpan={6} className="px-3 py-2 text-left">Tổng tiền thực phẩm</th>
+                {foodPerMeal.map((value, meal) => <td key={meal} className="px-3 py-2">{money(value)}</td>)}
+                <td className="px-3 py-2">{money(foodPerStudent)}</td><td />
+                <td className="px-3 py-2">{money(foodPerStudent * planningStudents)}</td>
+              </tr></tfoot>
             </table>
           </div> : <p className="text-sm text-slate-600">Không tổ chức ăn theo thực đơn mẫu.</p>}
           <p className="text-xs text-slate-600">Tiền nguyên liệu = định lượng × đơn giá × số HS. Tổng này có thể khác định mức tiền bữa ăn. Gạo được cấp chỉ tính khối lượng.</p>

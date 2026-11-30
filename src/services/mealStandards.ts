@@ -1,4 +1,4 @@
-import type { Campus, ClassItem, Student } from '../types';
+import type { Campus, ClassItem, MealPortionOverrides, Student } from '../types';
 import { isStudentBoarding, matchClassReport } from '../utils/studentUtils';
 
 export const MEALS = ['Sáng', 'Trưa', 'Tối'] as const;
@@ -60,7 +60,7 @@ export function boardingCountsByCampus(classes: ClassItem[], students: Student[]
   return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
 }
 
-export function mealStandardForDay(day: number) {
+export function mealStandardForDay(day: number, overrides?: MealPortionOverrides) {
   const serves = day >= 1 && day <= 5;
   const noodleDay = day === 2 || day === 4;
   const ingredients: Ingredient[] = [
@@ -73,18 +73,23 @@ export function mealStandardForDay(day: number) {
   ];
   return {
     budgets: MEAL_BUDGET.map((value, meal) => serves && !(day === 5 && meal === 2) ? value : 0),
-    ingredients: serves ? ingredients.map(([name, unit, price, quantities]) => ({
-      name, unit, price,
-      quantities: quantities.map((quantity, meal) => day === 5 && meal === 2 ? 0 : quantity),
-    })) : [],
+    ingredients: serves ? ingredients.map(([name, unit, price, quantities]) => {
+      const custom = overrides?.[String(day)]?.[name];
+      return {
+        name, unit,
+        price: custom?.price === undefined ? price : custom.price,
+        quantities: quantities.map((quantity, meal) =>
+          day === 5 && meal === 2 ? 0 : custom?.quantities?.[meal] ?? quantity),
+      };
+    }) : [],
   };
 }
 
 
-export function weeklyIngredientStandards() {
+export function weeklyIngredientStandards(overrides?: MealPortionOverrides) {
   const ingredients = new Map<string, { name: string; unit: string; quantity: number }>();
   for (const day of [1, 2, 3, 4, 5]) {
-    for (const { name, unit, quantities } of mealStandardForDay(day).ingredients) {
+    for (const { name, unit, quantities } of mealStandardForDay(day, overrides).ingredients) {
       const quantity = quantities.reduce((sum, value) => sum + value, 0);
       const previous = ingredients.get(name)?.quantity ?? 0;
       ingredients.set(name, { name, unit, quantity: Math.round((previous + quantity) * 10000) / 10000 });

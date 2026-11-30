@@ -38,3 +38,13 @@ test('aggregates the weekly menu and applies stock and extra in ingredient units
   assert.equal(weeklyOrderQuantity(2, 337, 4, 0), 670);
   assert.equal(weeklyOrderQuantity(2, 1, 4, 0), 0);
 });
+
+test('applies saved portions and price for one weekday and updates the weekly order', () => {
+  const changes = { '1': { 'Trứng gà ta': { quantities: [0, 2, 0], price: 5000 } } };
+  const egg = mealStandardForDay(1, changes).ingredients.find(row => row.name === 'Trứng gà ta')!;
+  assert.equal(egg.quantities[1] * egg.price! * 32, 320000);
+  assert.equal(mealStandardForDay(3, changes).ingredients.find(row => row.name === egg.name)?.quantities[1], 1);
+  assert.equal(weeklyIngredientStandards(changes).find(row => row.name === egg.name)?.quantity, 6);
+  assert.equal(mealStandardForDay(5, { '5': { [egg.name]: { quantities: [0, 1, 10] } } })
+    .ingredients.find(row => row.name === egg.name)?.quantities[2], 0);
+});
