@@ -83,13 +83,17 @@ export const SettingsSchoolPage: React.FC = () => {
 
   const [logoUploadError, setLogoUploadError] = useState('');
   const [logoProcessing, setLogoProcessing] = useState(false);
+  const [pendingLogo, setPendingLogo] = useState<{ name: string; url: string } | null>(null);
+  const displayedLogo = pendingLogo?.url ?? formData.logo_url;
 
   // Lưu trực tiếp ảnh huy hiệu dưới dạng data URL trong school_settings.logo_url (Supabase TEXT).
   // Giới hạn kích thước để tránh lỗi payload và giữ tỷ lệ huy hiệu gốc.
   const handleEmblemUpload = async (file?: File) => {
     if (!file) return;
     setLogoUploadError('');
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    const supportedType = ['image/png', 'image/jpeg', 'image/webp'].includes(file.type);
+    const supportedExtension = /\.(png|jpe?g|webp)$/i.test(file.name);
+    if (!supportedType && !supportedExtension) {
       setLogoUploadError('Chỉ hỗ trợ ảnh PNG, JPG hoặc WebP.');
       return;
     }
@@ -123,7 +127,7 @@ export const SettingsSchoolPage: React.FC = () => {
       let encoded = canvas.toDataURL('image/png');
       if (encoded.length > 300000) encoded = canvas.toDataURL('image/webp', 0.82);
       if (encoded.length > 500000) throw new Error('Ảnh quá phức tạp; vui lòng chọn ảnh nhỏ hơn.');
-      setFormData(prev => ({ ...prev, logo_url: encoded }));
+      setPendingLogo({ name: file.name, url: encoded });
     } catch (err: any) {
       setLogoUploadError(err?.message || 'Không tải được huy hiệu.');
     } finally {
@@ -266,9 +270,12 @@ export const SettingsSchoolPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving || logoProcessing) return;
+    setLogoUploadError('');
     setIsSaving(true);
     try {
-      await updateSchoolSettings(formData);
+      await updateSchoolSettings(pendingLogo ? { ...formData, logo_url: pendingLogo.url } : formData);
+      setPendingLogo(null);
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 4000);
     } catch (err) {
@@ -349,7 +356,7 @@ export const SettingsSchoolPage: React.FC = () => {
           <button
             type="submit"
             form="school-settings-form"
-            disabled={isSaving}
+            disabled={isSaving || logoProcessing}
             className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
           >
             <Save className="w-4 h-4" />
@@ -1004,20 +1011,8 @@ export const SettingsSchoolPage: React.FC = () => {
             </span>
             <button
               type="button"
-              disabled={isSaving}
-              onClick={async (e) => {
-                e.preventDefault();
-                setIsSaving(true);
-                try {
-                  await updateSchoolSettings(formData);
-                  setSavedSuccess(true);
-                  setTimeout(() => setSavedSuccess(false), 4000);
-                } catch (err) {
-                  console.error('Lỗi khi lưu cấu hình chấm ăn:', err);
-                } finally {
-                  setIsSaving(false);
-                }
-              }}
+              disabled={isSaving || logoProcessing}
+              onClick={handleSubmit}
               className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-700 hover:to-amber-700 text-white font-black text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
             >
               <Save className="w-4 h-4" />
@@ -1228,17 +1223,19 @@ export const SettingsSchoolPage: React.FC = () => {
               </label>
               <input
                 type="file"
-                accept="image/png,image/jpeg,image/webp"
+                accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
                 disabled={logoProcessing || isSaving}
                 onChange={(e) => { void handleEmblemUpload(e.target.files?.[0]); e.target.value = ''; }}
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
               />
               {logoProcessing && <p className="mt-1 text-xs text-blue-700">Đang xử lý ảnh huy hiệu...</p>}
               {logoUploadError && <p role="alert" className="mt-1 text-xs text-red-700">{logoUploadError}</p>}
-              {formData.logo_url && (
+              {displayedLogo && (
                 <div className="mt-2 flex items-center gap-3">
-                  <img src={formData.logo_url} alt="Huy hiệu nhà trường" className="w-20 h-20 object-contain" />
-                  <span className="text-xs text-slate-600">Nhấn Lưu cấu hình để ghi huy hiệu vào CSDL.</span>
+                  <img src={displayedLogo} alt="Huy hiệu nhà trường" className="w-20 h-20 object-contain" />
+                  <span className="break-all text-xs text-slate-600">
+                    {pendingLogo ? `${pendingLogo.name} – xem trước, chưa lưu` : 'Huy hiệu đang sử dụng'}
+                  </span>
                 </div>
               )}
             </div>
@@ -1540,7 +1537,7 @@ export const SettingsSchoolPage: React.FC = () => {
 
           <button
             type="submit"
-            disabled={isSaving}
+            disabled={isSaving || logoProcessing}
             className="w-full sm:w-auto px-8 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
           >
             <Save className="w-4 h-4" />

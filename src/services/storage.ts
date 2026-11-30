@@ -946,9 +946,6 @@ export const StorageService = {
             error.message?.match(/find the '?([a-zA-Z0-9_]+)'? column/i) ||
             error.message?.match(/column "?([a-zA-Z0-9_]+)"? does not exist/i);
           if (colMatch && colMatch[1] && colMatch[1] in curPayload && colMatch[1] !== 'id' && colMatch[1] !== 'footer_text') {
-            if (logoChanged && colMatch[1] === 'logo_url') {
-              throw new Error('CSDL thiếu cột logo_url để lưu huy hiệu nhà trường.');
-            }
             delete curPayload[colMatch[1]];
             continue;
           }
@@ -964,7 +961,7 @@ export const StorageService = {
             footer_text: cloudFooterWithExt,
             primary_color: updated.primary_color || '#1e40af',
             updated_at: updated.updated_at,
-            ...(logoChanged ? { logo_url: updated.logo_url } : {}),
+            ...(logoChanged && 'logo_url' in curPayload ? { logo_url: updated.logo_url } : {}),
           };
           const { error: fallbackErr } = await supabase.from('school_settings').upsert(curPayload);
           if (fallbackErr) throw new Error('Không lưu được cấu hình trên Supabase: ' + fallbackErr.message);

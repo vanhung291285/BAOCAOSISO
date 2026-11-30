@@ -129,10 +129,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => handleNav('/dashboard')}
             >
               <img
-                src="/school-xa-dung-logo.webp"
+                src={settings?.logo_url || '/school-xa-dung-logo.webp'}
                 width="44"
                 height="44"
-                alt="Logo Trường PTDTBT THCS Xa Dung - xã Xa Dung - tỉnh Điện Biên"
+                alt=""
                 className="h-11 w-11 shrink-0 object-contain transition-transform group-hover:scale-105"
               />
 
