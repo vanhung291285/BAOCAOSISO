@@ -60,3 +60,17 @@ test('kitchen issue multiplies each portion by the reported meal count', () => {
   assert.deepEqual(kitchenIngredients(5, { ...meals, dinner: 12 }).missingMeals, ['Tối']);
   assert.deepEqual(kitchenIngredients(6, meals).missingMeals, ['Sáng', 'Trưa']);
 });
+
+test('adds and removes ingredients for one weekday and keeps unlike units separate', () => {
+  const updates = {
+    '1': { 'Trứng gà ta': { removed: true }, 'Sữa': { unit: 'hộp', price: 6000, quantities: [1, 0, 0] } },
+    '3': { 'Sữa': { unit: 'lít', price: 25000, quantities: [0.2, 0, 0] } },
+  };
+  const { ingredients } = kitchenIngredients(1, { breakfast: 30, lunch: 30, dinner: 30 }, updates);
+  assert.equal(ingredients.some(row => row.name === 'Trứng gà ta'), false);
+  assert.equal(ingredients.find(row => row.name === 'Sữa')?.cost, 180000);
+  assert.equal(mealStandardForDay(3, updates).ingredients.some(row => row.name === 'Trứng gà ta'), true);
+  const weekly = weeklyIngredientStandards(updates);
+  assert.equal(weekly.find(row => row.name === 'Trứng gà ta')?.quantity, 4);
+  assert.deepEqual(weekly.filter(row => row.name === 'Sữa').map(row => row.unit), ['hộp', 'lít']);
+});

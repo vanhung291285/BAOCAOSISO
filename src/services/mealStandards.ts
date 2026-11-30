@@ -71,16 +71,24 @@ export function mealStandardForDay(day: number, overrides?: MealPortionOverrides
     ['Gạo tẻ (được cấp)', 'kg', null, [noodleDay ? 0 : .180, .180, .180]],
     ...(menus[day] || []),
   ];
+  const customRows = new Map(Object.entries(overrides?.[String(day)] ?? {}));
+  const defaultNames = new Set(ingredients.map(([name]) => name));
+  for (const [name, custom] of customRows) {
+    if (!defaultNames.has(name) && custom.unit && !custom.removed) {
+      ingredients.push([name, custom.unit, 0, [0, 0, 0]]);
+    }
+  }
   return {
     budgets: MEAL_BUDGET.map((value, meal) => serves && !(day === 5 && meal === 2) ? value : 0),
-    ingredients: serves ? ingredients.map(([name, unit, price, quantities]) => {
-      const custom = overrides?.[String(day)]?.[name];
-      return {
-        name, unit,
+    ingredients: serves ? ingredients.flatMap(([name, unit, price, quantities]) => {
+      const custom = customRows.get(name);
+      if (custom?.removed) return [];
+      return [{
+        name, unit: custom?.unit ?? unit,
         price: custom?.price === undefined ? price : custom.price,
         quantities: quantities.map((quantity, meal) =>
           day === 5 && meal === 2 ? 0 : custom?.quantities?.[meal] ?? quantity),
-      };
+      }];
     }) : [],
   };
 }
@@ -91,8 +99,9 @@ export function weeklyIngredientStandards(overrides?: MealPortionOverrides) {
   for (const day of [1, 2, 3, 4, 5]) {
     for (const { name, unit, quantities } of mealStandardForDay(day, overrides).ingredients) {
       const quantity = quantities.reduce((sum, value) => sum + value, 0);
-      const previous = ingredients.get(name)?.quantity ?? 0;
-      ingredients.set(name, { name, unit, quantity: Math.round((previous + quantity) * 10000) / 10000 });
+      const key = JSON.stringify([name, unit]);
+      const previous = ingredients.get(key)?.quantity ?? 0;
+      ingredients.set(key, { name, unit, quantity: Math.round((previous + quantity) * 10000) / 10000 });
     }
   }
   return [...ingredients.values()];

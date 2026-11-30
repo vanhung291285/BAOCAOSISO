@@ -1,4 +1,4 @@
-import type { MealPortionOverrides } from '../types';
+import type { MealPortionOverride, MealPortionOverrides } from '../types';
 import { boardingCountsByCampus, kitchenIngredients, mealStandardForDay, weeklyIngredientStandards, weeklyOrderQuantity, MEALS, MEAL_BUDGET } from '../services/mealStandards';
 import {plannedMeals} from '../services/mealPlanning';
 import {StorageService, subscribeRealtime} from '../services/storage';
@@ -58,20 +58,34 @@ export const AIBoardingMealForecastTab: React.FC = () => {
   const [draft, setDraft] = useState<MealPortionOverrides | null>(null);
   const [savingStandards, setSavingStandards] = useState(false);
   const [standardMessage, setStandardMessage] = useState('');
+  const [newIngredientName, setNewIngredientName] = useState('');
+  const [newIngredientUnit, setNewIngredientUnit] = useState('kg');
+  const canEditStandards = isAdmin || isBGH;
   const savedOverrides = settings?.meal_portion_overrides;
   const overrides = { ...savedOverrides, ...Object.fromEntries(Object.entries(draft ?? {}).map(([day, rows]) =>
     [day, { ...savedOverrides?.[day], ...rows }])) };
   const standard = mealStandardForDay(menuDay, overrides);
-  const editRow = (row: typeof standard.ingredients[number], change: { quantities?: number[]; price?: number | null }) => {
-    if (!isAdmin && !isBGH) return;
+  const stageIngredient = (name: string, change: MealPortionOverride) => {
+    if (!canEditStandards || savingStandards) return;
     setStandardMessage('');
     setDraft(previous => ({
       ...previous,
-      [String(menuDay)]: {
-        ...previous?.[String(menuDay)],
-        [row.name]: { quantities: row.quantities, price: row.price, ...change },
-      },
+      [String(menuDay)]: { ...previous?.[String(menuDay)], [name]: change },
     }));
+  };
+  const editRow = (row: typeof standard.ingredients[number], change: MealPortionOverride) => {
+    stageIngredient(row.name, { unit: row.unit, quantities: row.quantities, price: row.price, ...change });
+  };
+  const addIngredient = () => {
+    const name = newIngredientName.trim();
+    const unit = newIngredientUnit.trim();
+    if (!name || !unit || !standard.budgets.some(Boolean)) return;
+    if (standard.ingredients.some(row => row.name.toLocaleLowerCase('vi') === name.toLocaleLowerCase('vi'))) {
+      setStandardMessage('Tên hàng đã có trong thực đơn ngày này. Bạn có thể sửa định lượng ở dòng hiện có.');
+      return;
+    }
+    stageIngredient(name, { unit, quantities: [0, 0, 0], price: 0 });
+    setNewIngredientName('');
   };
   const saveStandards = async () => {
     if ((!isAdmin && !isBGH) || !draft || savingStandards) return;
@@ -104,7 +118,7 @@ export const AIBoardingMealForecastTab: React.FC = () => {
   const quantityText = (quantity: number) => quantity.toLocaleString('vi-VN', { maximumFractionDigits: 4 });
   const weeklyOrders = weeklyIngredientStandards(overrides).map(item => {
     const groups = campusCounts.map(campus => {
-      const key = JSON.stringify([campus.id, item.name]);
+      const key = JSON.stringify([campus.id, item.name, item.unit]);
       const adjustment = orderAdjustments[key] ?? { stock: 0, extra: 0 };
       return { ...campus, ...adjustment, key,
         order: weeklyOrderQuantity(item.quantity, campus.students, adjustment.stock, adjustment.extra) };
@@ -498,6 +512,23 @@ export const AIBoardingMealForecastTab: React.FC = () => {
               onClick={() => { setDraft(null); setStandardMessage(''); }} className="px-2 py-2 text-sm underline">Bỏ thay đổi</button>}
             {standardMessage && <span role="status" className="text-sm">{standardMessage}</span>}
           </div>}
+          {canEditStandards && standard.budgets.some(Boolean) && (
+            <div className="flex flex-wrap items-end gap-3 border-b border-slate-200 pb-3">
+              <label className="text-sm">Tên nguyên liệu
+                <input type="text" value={newIngredientName} maxLength={100} onChange={event => setNewIngredientName(event.target.value)}
+                  disabled={savingStandards} className="ml-2 rounded-lg border border-slate-300 p-2" />
+              </label>
+              <label className="text-sm">Đơn vị tính
+                <input type="text" value={newIngredientUnit} maxLength={20} onChange={event => setNewIngredientUnit(event.target.value)}
+                  disabled={savingStandards} className="ml-2 w-24 rounded-lg border border-slate-300 p-2" />
+              </label>
+              <button type="button" onClick={addIngredient}
+                disabled={savingStandards || !newIngredientName.trim() || !newIngredientUnit.trim()}
+                className="rounded-lg border border-emerald-700 px-3 py-2 text-sm font-bold text-emerald-800 disabled:opacity-50">
+                Thêm nguyên liệu
+              </button>
+            </div>
+          )}
           <label className="text-sm">Phạm vi
             <select className="ml-2 rounded-lg border border-slate-300 p-2" value={selectedCampus ? `campus:${selectedCampus.id}` : 'all'}
               onChange={event => setCampusId(event.target.value === 'all' ? null : event.target.value.slice(7))}>
@@ -510,6 +541,7 @@ export const AIBoardingMealForecastTab: React.FC = () => {
               <thead className="bg-slate-100 text-left"><tr>
                 {['Nguyên liệu', 'ĐVT', 'Sáng/HS', 'Trưa/HS', 'Tối/HS', 'Đơn giá (đ)', 'Tiền sáng/HS', 'Tiền trưa/HS', 'Tiền tối/HS', 'Đồng/HS', 'Tổng lượng', 'Thành tiền (đ)'].map(label =>
                   <th key={label} className="px-3 py-2">{label}</th>)}
+                {canEditStandards && <th className="px-3 py-2">Thao tác</th>}
               </tr></thead>
               <tbody>{ingredientRows.map(row => <tr key={row.name} className="border-b border-slate-100">
                 <th scope="row" className="px-3 py-2 text-left">{row.name}</th><td className="px-3 py-2">{row.unit}</td>
@@ -539,15 +571,22 @@ export const AIBoardingMealForecastTab: React.FC = () => {
                 <td className="px-3 py-2">{row.perStudent === null ? '–' : quantityText(row.perStudent)}</td>
                 <td className="px-3 py-2">{quantityText(row.totalQuantity)}</td>
                 <td className="px-3 py-2">{row.perStudent === null ? '–' : money(row.perStudent * planningStudents)}</td>
+                {canEditStandards && <td className="px-3 py-2">
+                  <button type="button" disabled={savingStandards} onClick={() => stageIngredient(row.name, { removed: true })}
+                    aria-label={`Xóa nguyên liệu ${row.name}`} className="rounded border border-red-200 px-2 py-1 text-red-700">
+                    Xóa
+                  </button>
+                </td>}
               </tr>)}</tbody>
               <tfoot className="bg-emerald-50 font-bold"><tr>
                 <th scope="row" colSpan={6} className="px-3 py-2 text-left">Tổng tiền thực phẩm</th>
                 {foodPerMeal.map((value, meal) => <td key={meal} className="px-3 py-2">{money(value)}</td>)}
                 <td className="px-3 py-2">{money(foodPerStudent)}</td><td />
                 <td className="px-3 py-2">{money(foodPerStudent * planningStudents)}</td>
+                {canEditStandards && <td />}
               </tr></tfoot>
             </table>
-          </div> : <p className="text-sm text-slate-600">Không tổ chức ăn theo thực đơn mẫu.</p>}
+          </div> : <p className="text-sm text-slate-600">{standard.budgets.some(Boolean) ? 'Thực đơn ngày này chưa có nguyên liệu.' : 'Không tổ chức ăn theo thực đơn mẫu.'}</p>}
           <p className="text-xs text-slate-600">Tiền nguyên liệu = định lượng × đơn giá × số HS. Tổng này có thể khác định mức tiền bữa ăn. Gạo được cấp chỉ tính khối lượng.</p>
         </details>
       </section>
@@ -569,7 +608,7 @@ export const AIBoardingMealForecastTab: React.FC = () => {
               <tr>{campusCounts.flatMap(campus => ['HS bán trú', 'Tồn tuần trước', 'Gọi thêm', 'Số lượng gọi']
                 .map(label => <th key={JSON.stringify([campus.id, label])} className="px-3 py-2">{label}</th>))}</tr>
             </thead>
-            <tbody>{weeklyOrders.map(item => <tr key={item.name} className="border-b border-slate-100">
+            <tbody>{weeklyOrders.map(item => <tr key={JSON.stringify([item.name, item.unit])} className="border-b border-slate-100">
               <th scope="row" className="px-3 py-2 text-left">{item.name}</th>
               <td className="px-3 py-2">{item.unit}</td>
               {item.groups.map(group => <React.Fragment key={group.key}>

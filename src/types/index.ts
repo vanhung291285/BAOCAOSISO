@@ -15,10 +15,14 @@ export interface Profile {
   created_at: string;
 }
 
-export type MealPortionOverrides = Record<string, Record<string, {
+export interface MealPortionOverride {
   quantities?: number[];
   price?: number | null;
-}>>;
+  unit?: string;
+  removed?: boolean;
+}
+
+export type MealPortionOverrides = Record<string, Record<string, MealPortionOverride>>;
 
 export interface SchoolSettings {
   id: string;
