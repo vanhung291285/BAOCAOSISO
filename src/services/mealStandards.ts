@@ -130,3 +130,29 @@ export function kitchenIngredients(
   });
   return { ingredients, missingMeals };
 }
+
+export function parseMealDecimal(input: string): number | null {
+  if (!/^\d*(?:[.,]\d*)?$/.test(input)) return null;
+  const value = Number(input.replace(',', '.'));
+  return Number.isFinite(value) ? value : null;
+}
+
+export function monthlyMealStandard(month: string, overrides?: MealPortionOverrides) {
+  const [year, monthNumber] = month.split('-').map(Number);
+  const days = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  const ingredients = new Map<string, { name: string; unit: string; quantity: number; cost: number | null }>();
+  let budget = 0;
+  for (let day = 1; day <= days; day++) {
+    const date = `${month}-${String(day).padStart(2, '0')}`;
+    const standard = mealStandardForDay(new Date(Date.UTC(year, monthNumber - 1, day)).getUTCDay(), overrides, date);
+    budget += standard.budgets.reduce((sum, value) => sum + value, 0);
+    for (const item of standard.ingredients) {
+      const key = JSON.stringify([item.name, item.unit]);
+      const quantity = item.quantities.reduce((sum, value) => sum + value, 0);
+      const previous = ingredients.get(key);
+      const cost = item.price === null ? previous?.cost ?? null : (previous?.cost ?? 0) + item.price * quantity;
+      ingredients.set(key, { name: item.name, unit: item.unit, quantity: (previous?.quantity ?? 0) + quantity, cost });
+    }
+  }
+  return { budget, ingredients: [...ingredients.values()] };
+}

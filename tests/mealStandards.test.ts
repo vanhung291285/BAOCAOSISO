@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { boardingCountsByCampus, kitchenIngredients, mealStandardForDay, weeklyIngredientStandards, weeklyOrderQuantity } from '../src/services/mealStandards';
+import { boardingCountsByCampus, kitchenIngredients, mealStandardForDay, monthlyMealStandard, parseMealDecimal, weeklyIngredientStandards, weeklyOrderQuantity } from '../src/services/mealStandards';
 import type { Campus, ClassItem, Student } from '../src/types';
 
 test('uses the published budget, Friday schedule and supplied rice quantities', () => {
@@ -87,4 +87,15 @@ test('uses the dated menu for daily kitchen reports without changing the weekly 
   const following = kitchenIngredients(1, meals, overrides, '2026-12-07').ingredients;
   assert.equal(following.find(row => row.name === 'Trứng gà ta')?.total, 44);
   assert.equal(weeklyIngredientStandards(overrides).some(row => row.name === 'Sữa'), false);
+});
+
+test('accepts decimal commas while typing and calculates month totals from daily menus', () => {
+  assert.equal(parseMealDecimal('0,'), 0);
+  assert.equal(parseMealDecimal('0,0032'), .0032);
+  assert.equal(parseMealDecimal('0.0032'), .0032);
+  assert.equal(parseMealDecimal('0,0,32'), null);
+  const month = monthlyMealStandard('2026-11');
+  assert.equal(month.budget, 899500);
+  assert.ok(Math.abs(month.ingredients.find(item => item.name === 'Muối i ốt')!.cost! - 885.6) < 0.00001);
+  assert.ok(Math.abs(month.ingredients.reduce((sum, item) => sum + (item.cost ?? 0), 0) - 900149.1) < 0.00001);
 });

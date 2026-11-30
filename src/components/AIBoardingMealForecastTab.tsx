@@ -1,5 +1,5 @@
 import type { MealPortionOverride, MealPortionOverrides } from '../types';
-import { boardingCountsByCampus, kitchenIngredients, mealStandardForDay, weeklyIngredientStandards, weeklyOrderQuantity, MEALS, MEAL_BUDGET } from '../services/mealStandards';
+import { boardingCountsByCampus, kitchenIngredients, mealStandardForDay, monthlyMealStandard, parseMealDecimal, weeklyIngredientStandards, weeklyOrderQuantity, MEALS } from '../services/mealStandards';
 import {plannedMeals} from '../services/mealPlanning';
 import {StorageService, subscribeRealtime} from '../services/storage';
 import {getSupabaseClient} from '../services/supabase';
@@ -34,6 +34,25 @@ interface MealForecastData {
   dailyForecasts: MealDayForecast[];
   campusMeals: Array<{ date: string; campusId: string; campusName: string;
     servings: ReturnType<typeof plannedMeals> }>;
+}
+
+function DecimalCell({ value, onValue, label, disabled, moneyInput = false }: {
+  value: number; onValue: (value: number) => void; label: string; disabled?: boolean; moneyInput?: boolean;
+}) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const formatted = value.toLocaleString('vi-VN', {
+    useGrouping: false, minimumFractionDigits: moneyInput || value === 0 ? 0 : 4, maximumFractionDigits: 8,
+  });
+  return <input type="text" inputMode="decimal" value={typed ?? formatted} disabled={disabled}
+    aria-label={label} className="w-24 rounded border border-slate-300 px-2 py-1"
+    onBlur={() => setTyped(null)}
+    onChange={event => {
+      const raw = event.target.value;
+      if (!/^\d*(?:[.,]\d*)?$/.test(raw)) return;
+      setTyped(raw);
+      const parsed = parseMealDecimal(raw);
+      if (parsed !== null) onValue(parsed);
+    }} />;
 }
 
 export const AIBoardingMealForecastTab: React.FC = () => {
@@ -133,6 +152,10 @@ export const AIBoardingMealForecastTab: React.FC = () => {
   const foodPerStudent = foodPerMeal.reduce((sum, amount) => sum + amount, 0);
   const foodCost = (counts: number[]) => foodPerMeal.reduce((sum, price, meal) => sum + price * counts[meal], 0);
   const money = (amount: number) => amount.toLocaleString('vi-VN', { maximumFractionDigits: 0 });
+  const thousands = (amount: number) => (amount / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 6 });
+  const month = issueDate.slice(0, 7);
+  const monthly = monthlyMealStandard(month, overrides);
+  const monthlyCost = monthly.ingredients.reduce((sum, row) => sum + (row.cost ?? 0), 0);
   const quantityText = (quantity: number) => quantity.toLocaleString('vi-VN', { maximumFractionDigits: 4 });
   const weeklyOrders = weeklyIngredientStandards(overrides).map(item => {
     const groups = campusCounts.map(campus => {
@@ -237,8 +260,8 @@ export const AIBoardingMealForecastTab: React.FC = () => {
     const budgets = dayTotals.map(campus => ({
       'Ngày': issueDate, 'Phân hiệu': campus.name, 'HS bán trú đã báo': campus.students,
       'Suất sáng': campus.counts[0], 'Suất trưa': campus.counts[1], 'Suất tối': campus.counts[2],
-      'Định mức theo suất đã báo (đ)': campus.counts.reduce((sum, count, meal) => sum + count * standard.budgets[meal], 0),
-      'Tổng tiền thực phẩm (đ)': foodCost(campus.counts), 'Trạng thái': campus.notes,
+      'Định mức theo suất đã báo (nghìn đồng)': campus.counts.reduce((sum, count, meal) => sum + count * standard.budgets[meal], 0) / 1000,
+      'Tổng tiền thực phẩm (nghìn đồng)': foodCost(campus.counts) / 1000, 'Trạng thái': campus.notes,
     }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(budgets), 'Dinh_muc_phan_hieu');
     const orderingRows = weeklyOrders.map(item => ({
@@ -260,9 +283,14 @@ export const AIBoardingMealForecastTab: React.FC = () => {
       return day.ingredients.map(item => ({ ...header, 'Tên hàng': item.name, 'ĐVT': item.unit,
         'Định mức sáng/HS': item.quantities[0], 'Định mức trưa/HS': item.quantities[1], 'Định mức tối/HS': item.quantities[2],
         'Lượng sáng': item.issuedByMeal[0], 'Lượng trưa': item.issuedByMeal[1], 'Lượng tối': item.issuedByMeal[2],
-        'Tổng lượng': item.total, 'Đơn giá': item.price ?? 'Được cấp', 'Thành tiền (đ)': item.cost ?? '' }));
+        'Tổng lượng': item.total, 'Đơn giá (nghìn đồng)': item.price === null ? 'Được cấp' : item.price / 1000, 'Thành tiền (nghìn đồng)': item.cost === null ? '' : item.cost / 1000 }));
     });
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(kitchenRows), 'Nha_bep_theo_bao_an');
+    const monthlyRows = monthly.ingredients.map(row => ({
+      'Tháng': month, 'Tên hàng': row.name, 'ĐVT': row.unit, 'Lượng/HS/tháng': row.quantity,
+      'Tiền/HS/tháng (nghìn đồng)': row.cost === null ? 'Được cấp' : row.cost / 1000,
+    }));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(monthlyRows), 'Dinh_muc_thang_mot_HS');
     XLSX.writeFile(wb, `Du_Bao_Ban_Tru_AI_${activeYear?.name || '2026-2027'}.xlsx`);
   };
 
@@ -449,19 +477,19 @@ export const AIBoardingMealForecastTab: React.FC = () => {
           {!!day.ingredients.length && <div className="mt-2 overflow-x-auto">
             <table className="w-full whitespace-nowrap text-sm">
               <thead className="bg-slate-100 text-left"><tr>
-                {['Tên hàng', 'ĐVT', ...MEALS, 'Tổng lượng xuất', 'Đơn giá (đ)', 'Thành tiền (đ)']
+                {['Tên hàng', 'ĐVT', ...MEALS, 'Tổng lượng xuất', 'Đơn giá (nghìn đ)', 'Thành tiền (nghìn đ)']
                   .map(label => <th key={label} className="px-3 py-2">{label}</th>)}
               </tr></thead>
               <tbody>{day.ingredients.map(item => <tr key={item.name} className="border-b border-slate-100">
                 <th scope="row" className="px-3 py-2 text-left">{item.name}</th><td className="px-3 py-2">{item.unit}</td>
                 {item.issuedByMeal.map((amount, meal) => <td key={meal} className="px-3 py-2">{quantityText(amount)}</td>)}
                 <td className="px-3 py-2 font-bold">{quantityText(item.total)}</td>
-                <td className="px-3 py-2">{item.price === null ? 'Được cấp' : money(item.price)}</td>
-                <td className="px-3 py-2">{item.cost === null ? '–' : money(item.cost)}</td>
+                <td className="px-3 py-2">{item.price === null ? 'Được cấp' : thousands(item.price)}</td>
+                <td className="px-3 py-2">{item.cost === null ? '–' : thousands(item.cost)}</td>
               </tr>)}</tbody>
               <tfoot className="bg-emerald-50 font-bold"><tr>
                 <th colSpan={7} scope="row" className="px-3 py-2 text-left">Tổng tiền dự trù</th>
-                <td className="px-3 py-2">{money(day.ingredients.reduce((total, item) => total + (item.cost ?? 0), 0))}</td>
+                <td className="px-3 py-2">{thousands(day.ingredients.reduce((total, item) => total + (item.cost ?? 0), 0))}</td>
               </tr></tfoot>
             </table>
           </div>}
@@ -472,7 +500,7 @@ export const AIBoardingMealForecastTab: React.FC = () => {
           <div>
             <h3 className="text-base font-black text-slate-900">Định mức bữa ăn theo phân hiệu</h3>
             <p className="text-sm text-slate-600">
-              Ngày {menuLabel} · Mức khoán chuẩn/HS: sáng {money(MEAL_BUDGET[0])} đ, trưa {money(MEAL_BUDGET[1])} đ, tối {money(MEAL_BUDGET[2])} đ.
+              Ngày {menuLabel} · Mức khoán chuẩn/HS: sáng {thousands(standard.budgets[0])}, trưa {thousands(standard.budgets[1])}, tối {thousands(standard.budgets[2])} nghìn đồng.
             </p>
           </div>
           <label className="text-sm font-semibold">Ngày định mức
@@ -485,7 +513,7 @@ export const AIBoardingMealForecastTab: React.FC = () => {
           <table className="w-full text-sm whitespace-nowrap">
             <thead className="bg-slate-100 text-left"><tr>
               {['Phân hiệu', 'HS bán trú đã báo', ...MEALS.map(meal => `Suất ${meal.toLowerCase()}`),
-                'Định mức theo suất (đ)', 'Tổng tiền thực phẩm (đ)', 'Trạng thái'].map(label =>
+                'Định mức theo suất (nghìn đ)', 'Tổng tiền thực phẩm (nghìn đ)', 'Trạng thái'].map(label =>
                 <th key={label} className="px-3 py-2">{label}</th>)}
             </tr></thead>
             <tbody>
@@ -494,8 +522,8 @@ export const AIBoardingMealForecastTab: React.FC = () => {
                   <th scope="row" className="px-3 py-2 text-left">{campus.name}</th>
                   <td className="px-3 py-2">{money(campus.students)}</td>
                   {campus.counts.map((count, meal) => <td key={meal} className="px-3 py-2">{money(count)}</td>)}
-                  <td className="px-3 py-2">{money(campus.counts.reduce((sum, count, meal) => sum + count * standard.budgets[meal], 0))}</td>
-                  <td className="px-3 py-2 font-bold">{money(foodCost(campus.counts))}</td>
+                  <td className="px-3 py-2">{thousands(campus.counts.reduce((sum, count, meal) => sum + count * standard.budgets[meal], 0))}</td>
+                  <td className="px-3 py-2 font-bold">{thousands(foodCost(campus.counts))}</td>
                   <td className="px-3 py-2 whitespace-normal">{campus.notes}</td>
                 </tr>)}
             </tbody>
@@ -539,38 +567,29 @@ export const AIBoardingMealForecastTab: React.FC = () => {
           {ingredientRows.length ? <div className="overflow-x-auto">
             <table className="w-full text-sm whitespace-nowrap">
               <thead className="bg-slate-100 text-left"><tr>
-                {['Nguyên liệu', 'ĐVT', 'Sáng/HS', 'Trưa/HS', 'Tối/HS', 'Đơn giá (đ)', 'Tiền sáng/HS', 'Tiền trưa/HS', 'Tiền tối/HS', 'Đồng/HS', 'Tổng lượng', 'Thành tiền (đ)'].map(label =>
+                {['Nguyên liệu', 'ĐVT', 'Sáng/HS', 'Trưa/HS', 'Tối/HS', 'Đơn giá (nghìn đ)', 'Sáng (nghìn đ/HS)', 'Trưa (nghìn đ/HS)', 'Tối (nghìn đ/HS)', 'Cộng (nghìn đ/HS)', 'Tổng lượng', 'Thành tiền (nghìn đ)'].map(label =>
                   <th key={label} className="px-3 py-2">{label}</th>)}
                 {canEditStandards && <th className="px-3 py-2">Thao tác</th>}
               </tr></thead>
-              <tbody>{ingredientRows.map(row => <tr key={row.name} className="border-b border-slate-100">
+              <tbody>{ingredientRows.map(row => <tr key={JSON.stringify([issueDate, row.name])} className="border-b border-slate-100">
                 <th scope="row" className="px-3 py-2 text-left">{row.name}</th><td className="px-3 py-2">{row.unit}</td>
                 {row.quantities.map((quantity, meal) => <td key={meal} className="px-3 py-2">
                   {(isAdmin || isBGH) && standard.budgets[meal] > 0
-                    ? <input type="number" min="0" step="any" value={quantity || ''} placeholder="0"
-                        disabled={savingStandards} aria-label={`${MEALS[meal]}/HS · ${row.name}`}
-                        className="w-24 rounded border border-slate-300 px-2 py-1"
-                        onChange={event => {
-                          const value = Number(event.target.value);
-                          if (!Number.isFinite(value) || value < 0) return;
-                          editRow(row, { quantities: row.quantities.map((old, index) => index === meal ? value : old) });
-                        }} />
+                    ? <DecimalCell value={quantity} disabled={savingStandards} label={`${MEALS[meal]}/HS · ${row.name}`}
+                        onValue={value => editRow(row, { quantities: row.quantities.map((old, index) => index === meal ? value : old) })} />
                     : quantity ? quantityText(quantity) : '–'}
                 </td>)}
                 <td className="px-3 py-2">{row.price === null ? 'Được cấp' : (isAdmin || isBGH)
-                  ? <input type="number" min="0" step="1" value={row.price} disabled={savingStandards}
-                      aria-label={`Đơn giá · ${row.name}`} className="w-28 rounded border border-slate-300 px-2 py-1"
-                      onChange={event => {
-                        const value = Number(event.target.value);
-                        if (Number.isSafeInteger(value) && value >= 0) editRow(row, { price: value });
-                      }} />
-                  : money(row.price)}</td>
+                  ? <DecimalCell value={row.price / 1000} disabled={savingStandards} moneyInput
+                      label={`Đơn giá (nghìn đồng) · ${row.name}`}
+                      onValue={value => editRow(row, { price: Math.round(value * 1000) })} />
+                  : thousands(row.price)}</td>
                 {row.quantities.map((quantity, meal) => <td key={meal} className="px-3 py-2">
-                  {row.price === null ? '–' : quantityText(quantity * row.price)}
+                  {row.price === null ? '–' : thousands(quantity * row.price)}
                 </td>)}
-                <td className="px-3 py-2">{row.perStudent === null ? '–' : quantityText(row.perStudent)}</td>
+                <td className="px-3 py-2">{row.perStudent === null ? '–' : thousands(row.perStudent)}</td>
                 <td className="px-3 py-2">{quantityText(row.totalQuantity)}</td>
-                <td className="px-3 py-2">{row.cost === null ? '–' : money(row.cost)}</td>
+                <td className="px-3 py-2">{row.cost === null ? '–' : thousands(row.cost)}</td>
                 {canEditStandards && <td className="px-3 py-2">
                   <button type="button" disabled={savingStandards} onClick={() => stageIngredient(row.name, { removed: true })}
                     aria-label={`Xóa nguyên liệu ${row.name}`} className="rounded border border-red-200 px-2 py-1 text-red-700">
@@ -580,9 +599,9 @@ export const AIBoardingMealForecastTab: React.FC = () => {
               </tr>)}</tbody>
               <tfoot className="bg-emerald-50 font-bold"><tr>
                 <th scope="row" colSpan={6} className="px-3 py-2 text-left">Tổng tiền thực phẩm</th>
-                {foodPerMeal.map((value, meal) => <td key={meal} className="px-3 py-2">{money(value)}</td>)}
-                <td className="px-3 py-2">{money(foodPerStudent)}</td><td />
-                <td className="px-3 py-2">{money(foodCost(planningCounts))}</td>
+                {foodPerMeal.map((value, meal) => <td key={meal} className="px-3 py-2">{thousands(value)}</td>)}
+                <td className="px-3 py-2">{thousands(foodPerStudent)}</td><td />
+                <td className="px-3 py-2">{thousands(foodCost(planningCounts))}</td>
                 {canEditStandards && <td />}
               </tr></tfoot>
             </table>
@@ -590,6 +609,23 @@ export const AIBoardingMealForecastTab: React.FC = () => {
           <p className="text-xs text-slate-600">Tiền nguyên liệu = tổng lượng từng bữa theo số suất GVCN đã báo × đơn giá. Tổng này có thể khác định mức tiền bữa ăn. Gạo được cấp chỉ tính khối lượng.</p>
         </details>
       </section>
+      <details className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+        <summary className="cursor-pointer font-black">Tổng định mức tháng {month.slice(5)}/{month.slice(0, 4)} cho 1 học sinh</summary>
+        <p className="text-sm text-slate-600">
+          Cộng từng ngày theo thực đơn, giả định học sinh ăn đủ các bữa có trong mẫu. Số suất GVCN đã báo được dùng ở bảng xuất theo ngày.
+        </p>
+        <p className="text-sm font-semibold">Tiền nguyên liệu {thousands(monthlyCost)} nghìn đồng · Mức khoán {thousands(monthly.budget)} nghìn đồng</p>
+        <div className="overflow-x-auto"><table className="w-full text-sm">
+          <thead className="bg-slate-100 text-left"><tr>
+            {['Tên hàng', 'ĐVT', 'Lượng/HS/tháng', 'Tiền/HS/tháng (nghìn đ)'].map(label => <th key={label} className="px-3 py-2">{label}</th>)}
+          </tr></thead>
+          <tbody>{monthly.ingredients.map(row => <tr key={JSON.stringify([row.name, row.unit])} className="border-b border-slate-100">
+            <th scope="row" className="px-3 py-2 text-left">{row.name}</th><td className="px-3 py-2">{row.unit}</td>
+            <td className="px-3 py-2">{quantityText(row.quantity)}</td>
+            <td className="px-3 py-2">{row.cost === null ? 'Được cấp' : thousands(row.cost)}</td>
+          </tr>)}</tbody>
+        </table></div>
+      </details>
       <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
         <h3 className="font-black text-slate-900">Bảng gọi thực phẩm theo tuần</h3>
         <p className="text-sm text-slate-600">
@@ -614,10 +650,9 @@ export const AIBoardingMealForecastTab: React.FC = () => {
               {item.groups.map(group => <React.Fragment key={group.key}>
                 <td className="border-l border-slate-200 px-3 py-2">{money(group.students)}</td>
                 {(['stock', 'extra'] as const).map(field => <td key={field} className="px-2 py-2">
-                  <input type="number" min="0" step="any" value={group[field] || ''}
-                    placeholder="0" className="w-24 rounded border border-slate-300 px-2 py-1"
-                    aria-label={`${field === 'stock' ? 'Tồn tuần trước' : 'Gọi thêm'} · ${group.name} · ${item.name}`}
-                    onChange={event => adjustOrder(group.key, field, Number(event.target.value))} />
+                  <DecimalCell value={group[field]}
+                    label={`${field === 'stock' ? 'Tồn tuần trước' : 'Gọi thêm'} · ${group.name} · ${item.name}`}
+                    onValue={value => adjustOrder(group.key, field, value)} />
                 </td>)}
                 <td className="bg-amber-100 px-3 py-2 font-bold">{quantityText(group.order)}</td>
               </React.Fragment>)}
