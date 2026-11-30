@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { SchoolYear, ClassItem, Profile } from '../types';
 import { resolveTeacherName, DEFAULT_CLASS_TEACHER_MAP } from '../utils/exportAttendanceStandardExcel';
-import { StorageService, subscribeRealtime } from '../services/storage';
+import { invalidateCache, StorageService, subscribeRealtime } from '../services/storage';
 
 interface LoginPageProps {
   onLoginSuccess: (targetPath?: string) => void;
@@ -111,8 +111,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       }
     });
 
+    const refreshOnReturn = () => {
+      if (document.visibilityState !== 'visible') return;
+      invalidateCache('school_settings');
+      void refreshAll().catch(console.error);
+    };
+    document.addEventListener('visibilitychange', refreshOnReturn);
+
     return () => {
       if (debounceTimer) clearTimeout(debounceTimer);
+      document.removeEventListener('visibilitychange', refreshOnReturn);
       unsubscribe();
     };
   }, [refreshAll, reloadUsers]);
@@ -450,7 +458,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       <header className="siso-login-header relative z-20 w-full">
         <img
           src="/login-attendance-banner.webp"
-          alt="Điểm danh học sinh – Trường PTDTBT THCS Xa Dung"
+          alt="Điểm danh học sinh"
           width="1600"
           height="330"
           fetchPriority="high"
@@ -474,6 +482,18 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             {/* Card trắng bên trong: kích thước gọn gàng, không bị thô dày */}
             <div className="siso-login-card-inner w-full rounded-[inherit] bg-white">
               <div className="login-form-heading">
+                <div className="mb-3 flex items-center gap-2.5">
+                  <img
+                    src={settings?.logo_url || '/school-xa-dung-logo.webp'}
+                    alt=""
+                    width={40}
+                    height={40}
+                    className="size-10 shrink-0 object-contain"
+                  />
+                  <p className="min-w-0 break-words text-sm font-bold text-slate-800">
+                    {settings?.school_name || settings?.short_name || 'Trường PTDTBT THCS Xa Dung'}
+                  </p>
+                </div>
                 <p className="siso-login-year">
                   <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
                   Năm học {activeYear?.name || '2026-2027'}
@@ -826,7 +846,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
           <span>© 2026 Bản quyền thuộc về Hệ thống Quản lý Giáo dục.</span>
           <span>
-            Hỗ trợ kỹ thuật: <strong>Vũ Văn Hùng - SĐT: 0984246993</strong>
+            Hỗ trợ kỹ thuật: <strong>{settings?.developer_name || 'Vũ Văn Hùng'} – {settings?.developer_contact || 'SĐT: 0984246993'}</strong>
           </span>
         </div>
       </footer>
