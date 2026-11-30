@@ -1,4 +1,5 @@
-import { classReportMonthRange, monthlyClassReportText } from '../services/classReportPeriod';
+import { classReportDocx, classReportHtml, classReportPlainText } from '../services/classReportDocument';
+import { classReportMonthRange, classReportBody } from '../services/classReportPeriod';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useSchool } from '../contexts/SchoolContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -210,6 +211,8 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
 
   // Editable Document Text
   const [editableDocText, setEditableDocText] = useState('');
+  const [editingReport, setEditingReport] = useState(false);
+  const printPreview = useRef<HTMLIFrameElement>(null);
   const [copiedReport, setCopiedReport] = useState(false);
 
   // AI Generated Remarks State
@@ -335,7 +338,7 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
   // Period Label String
   const currentPeriodLabel = useMemo(() => {
     if (periodType === 'WEEK') {
-      return `${activeWeekInfo.label} (${formatDayMonthVN(activeWeekInfo.startDate)} - ${formatDayMonthVN(activeWeekInfo.endDate)})`;
+      return `Tuần ${activeWeekInfo.weekNumber} (từ ${formatDateVN(activeWeekInfo.startDate)} đến ${formatDateVN(activeWeekInfo.endDate)})`;
     }
     const [y, m] = selectedMonth.split('-');
     return monthRange ? `Tháng ${m}/${y} (từ ${formatDateVN(monthRange.start)} đến ${formatDateVN(monthRange.end)})` : `Tháng ${m}/${y}`;
@@ -571,10 +574,9 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
 
       if (data && request === reportRequest.current) {
         setGeneratedReport(data);
-        setEditableDocText(periodType === 'MONTH'
-          ? monthlyClassReportText(currentPeriodLabel, currentClass.class_name, teacherName, attendanceData,
-            boardingData, absentStudentsList, specialNotesList, data.recommendationsToBGH)
-          : data.fullDocumentText || '');
+        setEditingReport(false);
+        setEditableDocText(classReportBody(attendanceData, boardingData, absentStudentsList,
+          specialNotesList, data.recommendationsToBGH, data.classStrengths, data.classChallenges));
       }
     } catch (err) {
       if (request === reportRequest.current) setAiError(err instanceof Error ? err.message : 'Chưa tạo được báo cáo AI.');
@@ -622,29 +624,49 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
     }
   };
 
+  const reportDocument = {
+    school: settings?.school_name || 'Trường PTDTBT THCS Xa Dung',
+    authority: settings?.department_name || undefined,
+    place: settings?.commune || undefined,
+    date: todayStr,
+    period: `Lớp ${currentClass.class_name} · ${currentPeriodLabel}`,
+    body: editableDocText,
+    teacher: teacherName,
+  };
+
   // Copy full document text
   const handleCopyReport = async () => {
     try {
-      await navigator.clipboard.writeText(editableDocText);
+      await navigator.clipboard.writeText(classReportPlainText(reportDocument));
       setCopiedReport(true);
       setTimeout(() => setCopiedReport(false), 2500);
     } catch {}
   };
 
-  // Download DOC file
-  const handleDownloadDoc = () => {
-    const element = document.createElement('a');
-    const file = new Blob([editableDocText], { type: 'text/plain;charset=utf-8' });
-    element.href = URL.createObjectURL(file);
-    element.download = `Bao_cao_GVCN_${currentClass.class_name}_${periodType}_${Date.now()}.doc`;
-    document.body.appendChild(element);
-    element.click();
-    document.body.removeChild(element);
+  const handleDownloadDoc = async () => {
+    try {
+      const bytes = await classReportDocx(reportDocument);
+      const file = new Blob([new Uint8Array(bytes)], {
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      });
+      const url = URL.createObjectURL(file);
+      const element = document.createElement('a');
+      element.href = url;
+      element.download = `Bao_cao_GVCN_${currentClass.class_name}_${periodType}_${todayStr}.docx`;
+      document.body.appendChild(element);
+      element.click();
+      element.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setAiError('Chưa xuất được tệp Word. Vui lòng thử lại.');
+    }
   };
 
-  // Print Report
   const handlePrintReport = () => {
-    window.print();
+    const frame = printPreview.current?.contentWindow;
+    if (!frame) return;
+    frame.focus();
+    frame.print();
   };
 
   // Copy Single Student Remark
@@ -964,7 +986,7 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
               <div className="bg-slate-50 border-b border-slate-200 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-slate-800 font-bold text-sm">
                   <FileText className="w-4 h-4 text-blue-600" />
-                  <span>Văn bản Báo cáo hoàn chỉnh ({currentPeriodLabel})</span>
+                  <span>Dự thảo báo cáo công tác chủ nhiệm ({currentPeriodLabel})</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -981,7 +1003,7 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-bold hover:bg-slate-50 transition-colors shadow-sm"
                   >
                     <Download className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Tải file Word (.doc)</span>
+                    <span>Tải file Word (.docx)</span>
                   </button>
                   <button
                     type="button"
@@ -996,20 +1018,19 @@ export const AITeacherAssistantPage: React.FC<AITeacherAssistantPageProps> = ({
 
               {/* Editable Document Editor */}
               <div className="p-6">
-                <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50">
-                  <div className="text-xs font-bold text-slate-500 mb-2 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <Edit3 className="w-3.5 h-3.5 text-blue-600" />
-                      GVCN có thể chỉnh sửa trực tiếp nội dung văn bản bên dưới trước khi nộp:
-                    </span>
-                    <span className="text-[11px] text-slate-400">Đã định dạng chuẩn thể thức công văn</span>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
+                  <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+                    <button type="button" onClick={() => setEditingReport(false)}
+                      aria-pressed={!editingReport} className="rounded-lg border bg-white px-3 py-2">Xem bản A4</button>
+                    <button type="button" onClick={() => setEditingReport(true)}
+                      aria-pressed={editingReport} className="rounded-lg border bg-white px-3 py-2">Chỉnh sửa nội dung</button>
                   </div>
-                  <textarea
-                    rows={20}
-                    value={editableDocText}
-                    onChange={(e) => setEditableDocText(e.target.value)}
-                    className="w-full p-4 bg-white border border-slate-300 rounded-lg text-slate-800 text-sm leading-relaxed font-mono focus:ring-2 focus:ring-blue-500 outline-none"
-                  />
+                  {editingReport && <textarea rows={20} value={editableDocText} aria-label="Nội dung báo cáo"
+                    onChange={event => setEditableDocText(event.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white p-4 font-serif text-base leading-relaxed" />}
+                  <iframe ref={printPreview} title="Bản xem trước báo cáo A4" srcDoc={classReportHtml(reportDocument)}
+                    tabIndex={editingReport ? -1 : 0} aria-hidden={editingReport}
+                    className={editingReport ? 'absolute h-px w-px opacity-0' : 'h-[70vh] w-full rounded-lg border border-slate-300 bg-white'} />
                 </div>
 
                 {/* Structured Cards Breakdown */}

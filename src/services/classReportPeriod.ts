@@ -10,25 +10,20 @@ export function classReportMonthRange(month: string, today: string) {
   };
 }
 
-export function monthlyClassReportText(
-  label: string,
-  className: string,
-  teacherName: string,
+export function classReportBody(
+
   attendance: { totalStudents: number; avgPresent: number; avgAbsent: number; presentRate: number;
     dayByDay: Array<{ date: string; present: number; absent: number }> },
   boarding: { totalBoarding: number; totalMeals: number; totalBreakfast: number; totalLunch: number; totalDinner: number; reportedDays: number },
   absent: Array<{ studentName: string; absentCount: number; reasons: string[] }>,
   notes: string[],
   recommendations: string[],
+  strengths: string[] = [],
+  challenges: string[] = [],
 ) {
   const days = attendance.dayByDay.length;
   const totalAbsent = attendance.dayByDay.reduce((sum, day) => sum + day.absent, 0);
   return [
-    'BÁO CÁO CÔNG TÁC CHỦ NHIỆM',
-    `Lớp ${className} · ${label}`,
-    'Kính gửi Ban Giám hiệu.',
-    `Giáo viên chủ nhiệm: ${teacherName}`,
-    '',
     'I. SĨ SỐ VÀ CHUYÊN CẦN',
     `Sĩ số lớp: ${attendance.totalStudents} học sinh. Kỳ báo cáo có ${days} ngày có chỉ tiêu sĩ số hợp lệ.`,
     `Trung bình mỗi ngày có báo cáo: ${attendance.avgPresent} học sinh có mặt, ${attendance.avgAbsent} học sinh vắng. Tỷ lệ chuyên cần: ${attendance.presentRate}%. Tổng số lượt vắng ghi nhận: ${totalAbsent}.`,
@@ -50,7 +45,15 @@ export function monthlyClassReportText(
     'IV. GHI NHẬN CỦA GIÁO VIÊN CHỦ NHIỆM',
     ...(notes.length ? notes.map(note => `- ${note}`) : ['Chưa có ghi chú GVCN trong các báo cáo đã gửi.']),
     '',
-    'V. ĐỀ XUẤT VỚI BAN GIÁM HIỆU',
+    'V. ĐÁNH GIÁ VÀ NHIỆM VỤ KỲ SAU',
+    '1. Kết quả ghi nhận',
+    ...(strengths.length ? strengths.map(item => `- ${item}`) : ['GVCN bổ sung kết quả đã xác nhận.']),
+    '2. Khó khăn cần theo dõi',
+    ...(challenges.length ? challenges.map(item => `- ${item}`) : ['GVCN bổ sung khó khăn có căn cứ, nếu có.']),
+    '3. Nhiệm vụ kỳ sau',
+    'Tiếp tục theo dõi sĩ số từng ngày, đối chiếu các trường hợp vắng và cập nhật đầy đủ báo ăn theo quy định của nhà trường.',
+    '',
+    'VI. ĐỀ XUẤT VỚI BAN GIÁM HIỆU',
     ...(recommendations.length ? recommendations.map(item => `- ${item}`) : ['GVCN bổ sung đề xuất sau khi đối chiếu số liệu và tình hình của lớp.']),
   ].join('\n');
 }
