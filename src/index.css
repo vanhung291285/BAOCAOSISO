@@ -397,7 +397,12 @@
   .siso-login-main { width: min(100%, 1280px); min-height: 0; padding: 24px 24px 20px; align-items: flex-start; }
   .siso-login-stage { grid-template-columns: minmax(0, 1fr) clamp(340px, 32vw, 410px); gap: 24px 28px; align-items: stretch; }
   .siso-login-panel, .siso-login-card { display: grid; }
-  .login-news { min-width: 0; padding: 20px; border: 1px solid #dae3ec; border-radius: 20px; background: white; }
+  .login-news, .siso-login-card {
+    border: 1px solid #a7ccd7;
+    border-top: 3px solid #4b9ca8;
+    border-radius: 20px;
+  }
+  .login-news { min-width: 0; padding: 20px; background: white; }
   .login-news-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 16px; }
   .login-news-heading h2, .login-news-heading a { display: flex; align-items: center; gap: 6px; color: #08757b; }
   .login-news-heading h2 { font-size: 16px; font-weight: 800; }
@@ -416,7 +421,7 @@
   .login-news-related h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 12px; line-height: 1.35; }
   .login-news-status { font-size: 13px; color: #506980; }
 
-  .siso-login-card { border: 1px solid #dae3ec; border-radius: 20px; box-shadow: 0 8px 32px #183b5610; }
+  .siso-login-card { box-shadow: 0 8px 32px #183b5610; }
   .siso-login-card-inner { padding: 32px; }
   .login-form-heading { margin-bottom: 24px; }
   .siso-login-year { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px; background: #eaf5fb; color: #245675; font-size: 11px; font-weight: 650; }

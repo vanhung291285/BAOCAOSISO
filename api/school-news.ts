@@ -48,7 +48,7 @@ export default async function handler(req: any, res: any) {
         summary: decode(description.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim(),
         date: Number.isFinite(time) ? new Date(time).toISOString() : '',
       };
-    }).filter(({ url, title }) => url && title).slice(0, 5);
+    }).filter(({ url, title }) => url && title).slice(0, 7);
 
     if (!items.length) throw new Error('No school news items');
     res.setHeader('Cache-Control', 'public, s-maxage=900, stale-while-revalidate=3600');
