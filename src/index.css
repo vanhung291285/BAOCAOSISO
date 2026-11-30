@@ -394,15 +394,15 @@
   .siso-login-footer::before { max-width: 1132px; margin: 0 auto 12px; }
   .siso-login-header { max-width: 1384px; padding: calc(12px + env(safe-area-inset-top)) 24px 0; }
   .siso-login-banner { display: block; width: 100%; height: auto; border-radius: 18px; box-shadow: 0 6px 24px #174b701c; }
-  .siso-login-main { width: min(100%, 1180px); min-height: 0; padding: 24px 24px 20px; align-items: flex-start; }
-  .siso-login-stage { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px 32px; align-items: stretch; }
+  .siso-login-main { width: min(100%, 1280px); min-height: 0; padding: 24px 24px 20px; align-items: flex-start; }
+  .siso-login-stage { grid-template-columns: minmax(0, 1fr) clamp(340px, 32vw, 410px); gap: 24px 28px; align-items: stretch; }
   .siso-login-panel, .siso-login-card { display: grid; }
   .login-news { min-width: 0; padding: 20px; border: 1px solid #dae3ec; border-radius: 20px; background: white; }
   .login-news-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 16px; }
   .login-news-heading h2, .login-news-heading a { display: flex; align-items: center; gap: 6px; color: #08757b; }
   .login-news-heading h2 { font-size: 16px; font-weight: 800; }
   .login-news-heading a { font-size: 12px; font-weight: 650; }
-  .login-news-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px; }
+  .login-news-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 16px; }
   .login-news h3 { color: #153e60; font-weight: 750; overflow-wrap: anywhere; }
   .login-news a:hover h3, .login-news-heading a:hover { text-decoration: underline; }
   .login-news time { display: block; margin-top: 4px; color: #62778c; font-size: 11px; }
