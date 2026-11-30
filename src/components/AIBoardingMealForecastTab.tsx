@@ -1,4 +1,4 @@
-import { boardingCountsByCampus, mealStandardForDay, MEALS, MEAL_BUDGET } from '../services/mealStandards';
+import { boardingCountsByCampus, mealStandardForDay, weeklyIngredientStandards, weeklyOrderQuantity, MEALS, MEAL_BUDGET } from '../services/mealStandards';
 import {plannedMeals} from '../services/mealPlanning';
 import {StorageService} from '../services/storage';
 import {getSupabaseClient} from '../services/supabase';
@@ -43,6 +43,7 @@ export const AIBoardingMealForecastTab: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [menuDay, setMenuDay] = useState(1);
+  const [orderAdjustments, setOrderAdjustments] = useState<Record<string, { stock: number; extra: number }>>({});
   const [campusId, setCampusId] = useState<string | null>(null);
 
   const scope=useMemo(()=>classes.filter(c=>c.active&&(!activeYear||c.school_year_id===activeYear.id)&&
@@ -61,6 +62,21 @@ export const AIBoardingMealForecastTab: React.FC = () => {
   });
   const money = (amount: number) => amount.toLocaleString('vi-VN', { maximumFractionDigits: 0 });
   const quantityText = (quantity: number) => quantity.toLocaleString('vi-VN', { maximumFractionDigits: 4 });
+  const weeklyOrders = weeklyIngredientStandards().map(item => {
+    const groups = campusCounts.map(campus => {
+      const key = JSON.stringify([campus.id, item.name]);
+      const adjustment = orderAdjustments[key] ?? { stock: 0, extra: 0 };
+      return { ...campus, ...adjustment, key,
+        order: weeklyOrderQuantity(item.quantity, campus.students, adjustment.stock, adjustment.extra) };
+    });
+    return { ...item, groups, total: groups.reduce((sum, group) => sum + group.order, 0) };
+  });
+  const adjustOrder = (key: string, field: 'stock' | 'extra', value: number) => {
+    setOrderAdjustments(previous => ({
+      ...previous,
+      [key]: { stock: 0, extra: 0, ...previous[key], [field]: Number.isFinite(value) ? Math.max(0, value) : 0 },
+    }));
+  };
   const upcomingDays=useMemo(()=>Array.from({length:7},(_,i)=>{
     const date=addDaysToDateStr(getTodayDateStr(),i);
     const dayIndex=new Date(`${date}T12:00:00+07:00`).getUTCDay();
@@ -130,6 +146,16 @@ export const AIBoardingMealForecastTab: React.FC = () => {
         'Thành tiền': item.price === null ? '' : total * campus.students * item.price };
     }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ingredients), 'Thuc_pham_phan_hieu');
+    const orderingRows = weeklyOrders.map(item => ({
+      'Tên hàng': item.name, 'ĐVT': item.unit, 'Định lượng/HS/tuần': item.quantity,
+      ...Object.fromEntries(item.groups.flatMap(group => {
+        const prefix = group.id ? `${group.name} [${group.id}]` : group.name;
+        return [[`${prefix} - HS`, group.students], [`${prefix} - Tồn`, group.stock],
+          [`${prefix} - Gọi thêm`, group.extra], [`${prefix} - Số lượng gọi`, group.order]];
+      })),
+      'Tổng toàn trường': Math.round(item.total * 10000) / 10000,
+    }));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(orderingRows), 'Goi_thuc_pham_tuan');
     XLSX.writeFile(wb, `Du_Bao_Ban_Tru_AI_${activeYear?.name || '2026-2027'}.xlsx`);
   };
 
@@ -345,6 +371,42 @@ export const AIBoardingMealForecastTab: React.FC = () => {
           </div> : <p className="text-sm text-slate-600">Không tổ chức ăn theo thực đơn mẫu.</p>}
           <p className="text-xs text-slate-600">Tiền nguyên liệu = định lượng × đơn giá × số HS. Tổng này có thể khác định mức tiền bữa ăn. Gạo được cấp chỉ tính khối lượng.</p>
         </details>
+      </section>
+      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+        <h3 className="font-black text-slate-900">Bảng gọi thực phẩm theo tuần</h3>
+        <p className="text-sm text-slate-600">
+          Dự trù một tuần theo thực đơn mẫu tháng 11. Lượng gọi = định lượng tuần × HS bán trú + gọi thêm − tồn tuần trước, tối thiểu 0.
+          Các số điều chỉnh được dùng cho lần xuất Excel hiện tại.
+        </p>
+        <div className="overflow-x-auto">
+          <table className="w-full whitespace-nowrap text-sm">
+            <thead className="bg-slate-100">
+              <tr>
+                <th rowSpan={2} className="px-3 py-2 text-left">Tên hàng</th>
+                <th rowSpan={2} className="px-3 py-2">ĐVT</th>
+                {campusCounts.map(campus => <th key={campus.id} colSpan={4} scope="colgroup" className="border-l border-slate-300 px-3 py-2">{campus.name}</th>)}
+                <th rowSpan={2} className="px-3 py-2">Tổng toàn trường</th>
+              </tr>
+              <tr>{campusCounts.flatMap(campus => ['HS bán trú', 'Tồn tuần trước', 'Gọi thêm', 'Số lượng gọi']
+                .map(label => <th key={JSON.stringify([campus.id, label])} className="px-3 py-2">{label}</th>))}</tr>
+            </thead>
+            <tbody>{weeklyOrders.map(item => <tr key={item.name} className="border-b border-slate-100">
+              <th scope="row" className="px-3 py-2 text-left">{item.name}</th>
+              <td className="px-3 py-2">{item.unit}</td>
+              {item.groups.map(group => <React.Fragment key={group.key}>
+                <td className="border-l border-slate-200 px-3 py-2">{money(group.students)}</td>
+                {(['stock', 'extra'] as const).map(field => <td key={field} className="px-2 py-2">
+                  <input type="number" min="0" step="any" value={group[field] || ''}
+                    placeholder="0" className="w-24 rounded border border-slate-300 px-2 py-1"
+                    aria-label={`${field === 'stock' ? 'Tồn tuần trước' : 'Gọi thêm'} · ${group.name} · ${item.name}`}
+                    onChange={event => adjustOrder(group.key, field, Number(event.target.value))} />
+                </td>)}
+                <td className="bg-amber-100 px-3 py-2 font-bold">{quantityText(group.order)}</td>
+              </React.Fragment>)}
+              <td className="bg-emerald-50 px-3 py-2 font-bold">{quantityText(item.total)}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
       </section>
     </div>
   );

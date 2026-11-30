@@ -79,3 +79,21 @@ export function mealStandardForDay(day: number) {
     })) : [],
   };
 }
+
+
+export function weeklyIngredientStandards() {
+  const ingredients = new Map<string, { name: string; unit: string; quantity: number }>();
+  for (const day of [1, 2, 3, 4, 5]) {
+    for (const { name, unit, quantities } of mealStandardForDay(day).ingredients) {
+      const quantity = quantities.reduce((sum, value) => sum + value, 0);
+      const previous = ingredients.get(name)?.quantity ?? 0;
+      ingredients.set(name, { name, unit, quantity: Math.round((previous + quantity) * 10000) / 10000 });
+    }
+  }
+  return [...ingredients.values()];
+}
+
+export function weeklyOrderQuantity(quantityPerStudent: number, students: number, stock: number, extra: number) {
+  const required = Math.round(quantityPerStudent * students * 10000) / 10000;
+  return Math.round(Math.max(0, required + extra - stock) * 10000) / 10000;
+}

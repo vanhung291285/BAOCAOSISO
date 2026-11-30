@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { boardingCountsByCampus, mealStandardForDay } from '../src/services/mealStandards';
+import { boardingCountsByCampus, mealStandardForDay, weeklyIngredientStandards, weeklyOrderQuantity } from '../src/services/mealStandards';
 import type { Campus, ClassItem, Student } from '../src/types';
 
 test('uses the published budget, Friday schedule and supplied rice quantities', () => {
@@ -28,4 +28,13 @@ test('groups boarding students by their class campus and counts each student onc
   assert.deepEqual(boardingCountsByCampus(classes, students, campuses).map(group => [group.id, group.students]), [
     ['main', 1], ['branch', 1],
   ]);
+});
+
+test('aggregates the weekly menu and applies stock and extra in ingredient units', () => {
+  const articles = weeklyIngredientStandards();
+  const eggs = articles.find(item => item.name === 'Trứng gà ta')!;
+  assert.equal(eggs.quantity, 5);
+  assert.equal(weeklyOrderQuantity(eggs.quantity, 440, 0, 30), 2230);
+  assert.equal(weeklyOrderQuantity(2, 337, 4, 0), 670);
+  assert.equal(weeklyOrderQuantity(2, 1, 4, 0), 0);
 });
