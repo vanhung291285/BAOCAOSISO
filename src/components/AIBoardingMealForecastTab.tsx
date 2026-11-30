@@ -1,3 +1,4 @@
+import { boardingCountsByCampus, mealStandardForDay, MEALS, MEAL_BUDGET } from '../services/mealStandards';
 import {plannedMeals} from '../services/mealPlanning';
 import {StorageService} from '../services/storage';
 import {getSupabaseClient} from '../services/supabase';
@@ -11,21 +12,11 @@ import {
   Utensils,
   Calendar,
   RefreshCw,
-  TrendingUp,
   AlertTriangle,
   FileSpreadsheet,
-  Printer,
-  SlidersHorizontal,
-  CheckCircle2,
-  Clock,
   Coffee,
   Sun,
   Moon,
-  ShieldCheck,
-  ShoppingBag,
-  Info,
-  DollarSign,
-  Package,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 
@@ -35,47 +26,41 @@ interface MealDayForecast {
   predictedBreakfast: number;
   predictedLunch: number;
   predictedDinner: number;
-  confidence: number;
   notes: string;
 }
 
 interface MealForecastData {
   dailyForecasts: MealDayForecast[];
-  totalWeeklyMeals: {
-    breakfast: number;
-    lunch: number;
-    dinner: number;
-    grandTotal: number;
-  };
-  ingredientEstimates: {
-    riceKg: number;
-    meatKg: number;
-    fishOrEggEstimate: string;
-    vegetablesKg: number;
-    tofuKg: number;
-    cookingOilLiters: number;
-    saltAndSpicesKg: number;
-  };
-  wasteReductionTips: string[];
-  kitchenSummary: string;
+
 }
 
 export const AIBoardingMealForecastTab: React.FC = () => {
-  const { settings, activeYear, students, classes } = useSchool();
+  const { settings, activeYear, students, classes, campuses } = useSchool();
   const { currentUser, isBGH, isAdmin } = useAuth();
 
   const [isLoading, setIsLoading] = useState(false);
   const [forecastData, setForecastData] = useState<MealForecastData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Custom portion sliders (gam / suất)
-  const [ricePortionGram, setRicePortionGram] = useState<number>(150); // 150g / suất bữa chính
-  const [meatPortionGram, setMeatPortionGram] = useState<number>(80); // 80g / suất
-  const [vegPortionGram, setVegPortionGram] = useState<number>(180); // 180g / suất
+  const [menuDay, setMenuDay] = useState(1);
+  const [campusId, setCampusId] = useState<string | null>(null);
 
   const scope=useMemo(()=>classes.filter(c=>c.active&&(!activeYear||c.school_year_id===activeYear.id)&&
     (currentUser?.role!=='GVCN'||c.homeroom_teacher_id===currentUser.id||!!currentUser.assigned_class_id&&matchClassReport(currentUser.assigned_class_id,c))),[classes,activeYear?.id,currentUser?.id,currentUser?.role,currentUser?.assigned_class_id]);
-  const totalBoardingStudents=students.filter(s=>s.isBoarding&&scope.some(c=>matchClassReport(s.class_id,c))).length;
+  const campusCounts = useMemo(() => boardingCountsByCampus(scope, students, campuses), [scope, students, campuses]);
+  const totalBoardingStudents = campusCounts.reduce((sum, campus) => sum + campus.students, 0);
+  const standard = mealStandardForDay(menuDay);
+  const menuLabel = menuDay === 0 ? 'Chủ nhật' : `Thứ ${menuDay + 1}`;
+  const budgetPerStudent = standard.budgets.reduce((sum, budget) => sum + budget, 0);
+  const selectedCampus = campusCounts.find(campus => campus.id === campusId);
+  const planningStudents = selectedCampus?.students ?? totalBoardingStudents;
+  const ingredientRows = standard.ingredients.map(item => {
+    const quantity = item.quantities.reduce((sum, value) => sum + value, 0);
+    return { ...item, perStudent: item.price === null ? null : quantity * item.price,
+      totalQuantity: quantity * planningStudents };
+  });
+  const money = (amount: number) => amount.toLocaleString('vi-VN', { maximumFractionDigits: 0 });
+  const quantityText = (quantity: number) => quantity.toLocaleString('vi-VN', { maximumFractionDigits: 4 });
   const upcomingDays=useMemo(()=>Array.from({length:7},(_,i)=>{
     const date=addDaysToDateStr(getTodayDateStr(),i);
     const dayIndex=new Date(`${date}T12:00:00+07:00`).getUTCDay();
@@ -98,14 +83,9 @@ export const AIBoardingMealForecastTab: React.FC = () => {
       }
       const dailyForecasts=upcomingDays.map(d=>{
         const p=plannedMeals(d.date,scope,reports,settings||{},offDays);
-        return {...d,predictedBreakfast:p.breakfast,predictedLunch:p.lunch,predictedDinner:p.dinner,confidence:0,notes:p.notes};
+        return {...d,predictedBreakfast:p.breakfast,predictedLunch:p.lunch,predictedDinner:p.dinner,notes:p.notes};
       });
-      const sum=(key:'predictedBreakfast'|'predictedLunch'|'predictedDinner')=>dailyForecasts.reduce((n,d)=>n+d[key],0);
-      const breakfast=sum('predictedBreakfast'),lunch=sum('predictedLunch'),dinner=sum('predictedDinner');
-      setForecastData({dailyForecasts,totalWeeklyMeals:{breakfast,lunch,dinner,grandTotal:breakfast+lunch+dinner},
-        ingredientEstimates:{riceKg:0,meatKg:0,fishOrEggEstimate:'Chưa thiết lập định lượng',vegetablesKg:0,tofuKg:0,cookingOilLiters:0,saltAndSpicesKg:0},
-        wasteReductionTips:['Chỉ đặt thực phẩm theo số đăng ký đã xác nhận.','Ngày chưa đủ báo ăn cần đối chiếu với GVCN trước khi chốt bếp.','Ngày nghỉ và bữa ăn tắt trong cấu hình không phát sinh suất ăn.'],
-        kitchenSummary:'Dự trù từ đăng ký đã nộp và định lượng đang chọn; không tự suy ra suất ăn từ sĩ số.'});
+      setForecastData({ dailyForecasts });
     }catch(e:any){setError(e.message||'Không tải được dữ liệu suất ăn.');}
     finally{setIsLoading(false);}
   };
@@ -114,35 +94,12 @@ export const AIBoardingMealForecastTab: React.FC = () => {
     fetchForecast();
   }, [scope, settings]);
 
-  // Recalculate ingredient estimates based on user custom sliders
-  const dynamicIngredients = useMemo(() => {
-    if (!forecastData) return null;
-    const { totalWeeklyMeals } = forecastData;
-    const mainMeals = totalWeeklyMeals.lunch + totalWeeklyMeals.dinner;
-    const breakfastMeals = totalWeeklyMeals.breakfast;
-
-    const riceKg = Math.round((mainMeals * ricePortionGram + breakfastMeals * 80) / 1000);
-    const meatKg = Math.round((mainMeals * meatPortionGram) / 1000);
-    const vegKg = Math.round((mainMeals * vegPortionGram) / 1000);
-    const tofuKg = Math.round((mainMeals * 45) / 1000);
-    const cookingOilLiters = Math.round((totalWeeklyMeals.grandTotal * 12) / 1000);
-
-    return {
-      riceKg,
-      meatKg,
-      vegKg,
-      tofuKg,
-      cookingOilLiters,
-      saltAndSpicesKg: Math.round(totalWeeklyMeals.grandTotal * 0.012),
-    };
-  }, [forecastData, ricePortionGram, meatPortionGram, vegPortionGram]);
-
   // Export to Excel
   const handleExportExcel = () => {
-    if (!forecastData || !dynamicIngredients) return;
+
 
     // Sheet 1: Suất ăn dự báo
-    const forecastRows = forecastData.dailyForecasts.map((d) => ({
+    const forecastRows = (forecastData?.dailyForecasts ?? []).map((d) => ({
       'Ngày': d.date,
       'Thứ': d.dayOfWeek,
       'Bữa sáng (Suất)': d.predictedBreakfast,
@@ -153,21 +110,26 @@ export const AIBoardingMealForecastTab: React.FC = () => {
       'Ghi chú': d.notes,
     }));
 
-    // Sheet 2: Dự trù nguyên vật liệu
-    const ingredientRows = [
-      { 'Tên nguyên vật liệu': 'Gạo tẻ thơm', 'Khối lượng dự trù': `${dynamicIngredients.riceKg} kg`, 'Ghi chú': `Định mức ${ricePortionGram}g/bữa chính` },
-      { 'Tên nguyên vật liệu': 'Thịt lợn/bò/gà sạch', 'Khối lượng dự trù': `${dynamicIngredients.meatKg} kg`, 'Ghi chú': `Định mức ${meatPortionGram}g/bữa chính` },
-      { 'Tên nguyên vật liệu': 'Rau xanh, củ quả', 'Khối lượng dự trù': `${dynamicIngredients.vegKg} kg`, 'Ghi chú': `Định mức ${vegPortionGram}g/bữa` },
-      { 'Tên nguyên vật liệu': 'Đậu phụ tươi', 'Khối lượng dự trù': `${dynamicIngredients.tofuKg} kg`, 'Ghi chú': 'Bổ sung chất đạm thực vật' },
-      { 'Tên nguyên vật liệu': 'Dầu ăn thực vật', 'Khối lượng dự trù': `${dynamicIngredients.cookingOilLiters} lít`, 'Ghi chú': 'Chế biến xào nấu' },
-      { 'Tên nguyên vật liệu': 'Gia vị, muối mắm', 'Khối lượng dự trù': `${dynamicIngredients.saltAndSpicesKg} kg`, 'Ghi chú': 'Gia vị chuẩn ATTP' },
-    ];
-
     const wb = XLSX.utils.book_new();
-    const ws1 = XLSX.utils.json_to_sheet(forecastRows);
-    const ws2 = XLSX.utils.json_to_sheet(ingredientRows);
-    XLSX.utils.book_append_sheet(wb, ws1, 'Du_Bao_Suat_An');
-    XLSX.utils.book_append_sheet(wb, ws2, 'Du_Tru_Nguyen_Lieu');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(forecastRows), 'Dang_ky_suat_an');
+    const budgets = campusCounts.map(campus => ({
+      'Thực đơn': menuLabel, 'Phân hiệu': campus.name, 'HS bán trú': campus.students,
+      'Sáng (đ)': campus.students * standard.budgets[0],
+      'Trưa (đ)': campus.students * standard.budgets[1],
+      'Tối (đ)': campus.students * standard.budgets[2],
+      'Đồng/HS': budgetPerStudent, 'Tổng (đ)': campus.students * budgetPerStudent,
+    }));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(budgets), 'Dinh_muc_phan_hieu');
+    const ingredients = campusCounts.flatMap(campus => standard.ingredients.map(item => {
+      const total = item.quantities.reduce((sum, quantity) => sum + quantity, 0);
+      return { 'Thực đơn': menuLabel, 'Phân hiệu': campus.name, 'HS bán trú': campus.students, 'Nguyên liệu': item.name,
+        'ĐVT': item.unit, 'Sáng/HS': item.quantities[0], 'Trưa/HS': item.quantities[1],
+        'Tối/HS': item.quantities[2], 'Đơn giá': item.price ?? 'Được cấp',
+        'Đồng/HS': item.price === null ? '' : total * item.price,
+        'Tổng lượng': total * campus.students,
+        'Thành tiền': item.price === null ? '' : total * campus.students * item.price };
+    }));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ingredients), 'Thuc_pham_phan_hieu');
     XLSX.writeFile(wb, `Du_Bao_Ban_Tru_AI_${activeYear?.name || '2026-2027'}.xlsx`);
   };
 
@@ -201,7 +163,7 @@ export const AIBoardingMealForecastTab: React.FC = () => {
             <button
               type="button"
               onClick={handleExportExcel}
-              disabled={!forecastData}
+              disabled={!campusCounts.length}
               className="inline-flex items-center gap-2 px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold transition-all border border-white/20 shadow-sm cursor-pointer disabled:opacity-40"
             >
               <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
@@ -320,164 +282,70 @@ export const AIBoardingMealForecastTab: React.FC = () => {
             </div>
           </div>
 
-          {/* Smart Kitchen Ingredient Calculator */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            {/* Left 2 Cols: Ingredient Estimates Table */}
-            <div className="lg:col-span-2 bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-100">
-                <div>
-                  <h3 className="text-xs font-black uppercase text-slate-900 tracking-wider flex items-center gap-2">
-                    <Package className="w-4 h-4 text-emerald-600" />
-                    <span>DỰ TRÙ NGUYÊN VẬT LIỆU CHO {forecastData.totalWeeklyMeals.grandTotal} SUẤT ĂN TUẦN TỚI</span>
-                  </h3>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    Được tính toán theo định mức tiêu chuẩn dinh dưỡng học sinh bán trú THCS vùng cao
-                  </div>
-                </div>
-
-                <div className="text-xs font-black text-emerald-800 bg-emerald-50 px-3 py-1 rounded-xl border border-emerald-200">
-                  Tổng 7 ngày: {forecastData.totalWeeklyMeals.grandTotal} suất
-                </div>
-              </div>
-
-              {dynamicIngredients && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  {/* Rice */}
-                  <div className="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200">
-                    <div className="text-[10px] font-bold uppercase text-amber-900">🌾 Gạo tẻ thơm</div>
-                    <div className="text-xl font-black text-amber-900 mt-1">{dynamicIngredients.riceKg} kg</div>
-                    <div className="text-[10px] text-amber-700 mt-0.5">Định mức: {ricePortionGram}g/bữa</div>
-                  </div>
-
-                  {/* Meat */}
-                  <div className="p-3.5 rounded-xl bg-rose-50/60 border border-rose-200">
-                    <div className="text-[10px] font-bold uppercase text-rose-900">🥩 Thịt lợn / gà sạch</div>
-                    <div className="text-xl font-black text-rose-900 mt-1">{dynamicIngredients.meatKg} kg</div>
-                    <div className="text-[10px] text-rose-700 mt-0.5">Định mức: {meatPortionGram}g/bữa</div>
-                  </div>
-
-                  {/* Vegetables */}
-                  <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200">
-                    <div className="text-[10px] font-bold uppercase text-emerald-900">🥬 Rau xanh, củ quả</div>
-                    <div className="text-xl font-black text-emerald-900 mt-1">{dynamicIngredients.vegKg} kg</div>
-                    <div className="text-[10px] text-emerald-700 mt-0.5">Định mức: {vegPortionGram}g/bữa</div>
-                  </div>
-
-                  {/* Tofu */}
-                  <div className="p-3.5 rounded-xl bg-yellow-50/60 border border-yellow-200">
-                    <div className="text-[10px] font-bold uppercase text-yellow-900">🧈 Đậu phụ tươi</div>
-                    <div className="text-xl font-black text-yellow-900 mt-1">{dynamicIngredients.tofuKg} kg</div>
-                    <div className="text-[10px] text-yellow-700 mt-0.5">Bổ sung đạm thực vật</div>
-                  </div>
-
-                  {/* Cooking Oil */}
-                  <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200">
-                    <div className="text-[10px] font-bold uppercase text-blue-900">🛢️ Dầu ăn thực vật</div>
-                    <div className="text-xl font-black text-blue-900 mt-1">{dynamicIngredients.cookingOilLiters} lít</div>
-                    <div className="text-[10px] text-blue-700 mt-0.5">Xào, nấu, chiên</div>
-                  </div>
-
-                  {/* Fish / Eggs */}
-                  <div className="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200">
-                    <div className="text-[10px] font-bold uppercase text-indigo-900">🐟 Cá tươi hoặc Trứng</div>
-                    <div className="text-xs font-black text-indigo-900 mt-1.5 leading-snug">
-                      {forecastData.ingredientEstimates.fishOrEggEstimate}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Sliders for customization */}
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                <div className="text-xs font-bold text-slate-800 flex items-center justify-between">
-                  <span className="flex items-center gap-1.5">
-                    <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
-                    Tùy chỉnh định lượng khẩu phần học sinh (gam / suất):
-                  </span>
-                  <span className="text-[11px] text-blue-600 font-semibold">Tự động cân đối tức thì</span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                  <div>
-                    <label className="flex items-center justify-between text-slate-600 font-medium mb-1">
-                      <span>Gạo tẻ:</span>
-                      <strong className="text-slate-900">{ricePortionGram}g</strong>
-                    </label>
-                    <input
-                      type="range"
-                      min={100}
-                      max={200}
-                      step={10}
-                      value={ricePortionGram}
-                      onChange={(e) => setRicePortionGram(Number(e.target.value))}
-                      className="w-full accent-amber-600 cursor-pointer"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="flex items-center justify-between text-slate-600 font-medium mb-1">
-                      <span>Thịt các loại:</span>
-                      <strong className="text-slate-900">{meatPortionGram}g</strong>
-                    </label>
-                    <input
-                      type="range"
-                      min={50}
-                      max={120}
-                      step={5}
-                      value={meatPortionGram}
-                      onChange={(e) => setMeatPortionGram(Number(e.target.value))}
-                      className="w-full accent-rose-600 cursor-pointer"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="flex items-center justify-between text-slate-600 font-medium mb-1">
-                      <span>Rau xanh:</span>
-                      <strong className="text-slate-900">{vegPortionGram}g</strong>
-                    </label>
-                    <input
-                      type="range"
-                      min={100}
-                      max={250}
-                      step={10}
-                      value={vegPortionGram}
-                      onChange={(e) => setVegPortionGram(Number(e.target.value))}
-                      className="w-full accent-emerald-600 cursor-pointer"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Right 1 Col: Waste Reduction Tips */}
-            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-4 flex flex-col justify-between">
-              <div className="space-y-3">
-                <h3 className="text-xs font-black uppercase text-amber-900 tracking-wider flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-amber-600" />
-                  <span>AI KHUYẾN NGHỊ CHỐNG LÃNG PHÍ THỰC PHẨM</span>
-                </h3>
-
-                <div className="space-y-2.5 text-xs text-slate-700">
-                  {forecastData.wasteReductionTips?.map((tip, idx) => (
-                    <div key={idx} className="p-3 rounded-xl bg-amber-50/50 border border-amber-200/80 flex items-start gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                      <span className="leading-relaxed font-medium">{tip}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
-                <div className="font-bold text-slate-800 flex items-center gap-1.5 mb-1">
-                  <Info className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Ý nghĩa thực tiễn:</span>
-                </div>
-                Giúp Ban Bán trú và Tổ cấp dưỡng đi chợ đúng lượng, bảo đảm dinh dưỡng học đường và tiết kiệm tối đa ngân sách hỗ trợ học sinh bán trú của Nhà nước.
-              </div>
-            </div>
-          </div>
         </div>
       ) : null}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h3 className="text-base font-black text-slate-900">Định mức bữa ăn theo phân hiệu</h3>
+            <p className="text-sm text-slate-600">
+              Theo bảng công khai tháng 11/2026. Sáng {money(MEAL_BUDGET[0])} đ, trưa {money(MEAL_BUDGET[1])} đ, tối {money(MEAL_BUDGET[2])} đ. Đủ 3 bữa là 46.500 đ/HS/ngày.
+            </p>
+          </div>
+          <label className="text-sm font-semibold">Thực đơn
+            <select className="ml-2 rounded-lg border border-slate-300 p-2" value={menuDay}
+              onChange={event => setMenuDay(Number(event.target.value))}>
+              {[1, 2, 3, 4, 5, 6, 0].map(day => <option key={day} value={day}>{day === 0 ? 'Chủ nhật' : `Thứ ${day + 1}`}</option>)}
+            </select>
+          </label>
+        </div>
+        <p className="text-sm text-slate-600">Dự trù theo sĩ số bán trú. Số suất đăng ký thực tế được đối chiếu ở bảng phía trên.</p>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm whitespace-nowrap">
+            <thead className="bg-slate-100 text-left"><tr>
+              {['Phân hiệu', 'HS bán trú', ...MEALS.map(meal => `${meal} (đ)`), 'Đồng/HS', 'Tổng định mức (đ)'].map(label =>
+                <th key={label} className="px-3 py-2">{label}</th>)}
+            </tr></thead>
+            <tbody>
+              {[...campusCounts, { id: '__total', name: 'Tổng trong phạm vi', students: totalBoardingStudents }].map(campus =>
+                <tr key={campus.id} className={campus.id === '__total' ? 'bg-emerald-50 font-bold' : 'border-b border-slate-100'}>
+                  <th scope="row" className="px-3 py-2 text-left">{campus.name}</th>
+                  <td className="px-3 py-2">{money(campus.students)}</td>
+                  {standard.budgets.map((budget, meal) => <td key={meal} className="px-3 py-2">{budget ? money(budget * campus.students) : 'Không ăn'}</td>)}
+                  <td className="px-3 py-2">{money(budgetPerStudent)}</td>
+                  <td className="px-3 py-2 font-bold">{money(budgetPerStudent * campus.students)}</td>
+                </tr>)}
+            </tbody>
+          </table>
+        </div>
+        <details open className="space-y-3">
+          <summary className="cursor-pointer text-sm font-bold">Khẩu phần và dự trù nguyên liệu</summary>
+          <label className="text-sm">Phạm vi
+            <select className="ml-2 rounded-lg border border-slate-300 p-2" value={selectedCampus ? `campus:${selectedCampus.id}` : 'all'}
+              onChange={event => setCampusId(event.target.value === 'all' ? null : event.target.value.slice(7))}>
+              <option value="all">Tất cả ({totalBoardingStudents} HS)</option>
+              {campusCounts.map(campus => <option key={campus.id} value={`campus:${campus.id}`}>{campus.name} ({campus.students} HS)</option>)}
+            </select>
+          </label>
+          {ingredientRows.length ? <div className="overflow-x-auto">
+            <table className="w-full text-sm whitespace-nowrap">
+              <thead className="bg-slate-100 text-left"><tr>
+                {['Nguyên liệu', 'ĐVT', 'Sáng/HS', 'Trưa/HS', 'Tối/HS', 'Đơn giá (đ)', 'Đồng/HS', 'Tổng lượng', 'Thành tiền (đ)'].map(label =>
+                  <th key={label} className="px-3 py-2">{label}</th>)}
+              </tr></thead>
+              <tbody>{ingredientRows.map(row => <tr key={row.name} className="border-b border-slate-100">
+                <th scope="row" className="px-3 py-2 text-left">{row.name}</th><td className="px-3 py-2">{row.unit}</td>
+                {row.quantities.map((quantity, meal) => <td key={meal} className="px-3 py-2">{quantity ? quantityText(quantity) : '–'}</td>)}
+                <td className="px-3 py-2">{row.price === null ? 'Được cấp' : money(row.price)}</td>
+                <td className="px-3 py-2">{row.perStudent === null ? '–' : quantityText(row.perStudent)}</td>
+                <td className="px-3 py-2">{quantityText(row.totalQuantity)}</td>
+                <td className="px-3 py-2">{row.perStudent === null ? '–' : money(row.perStudent * planningStudents)}</td>
+              </tr>)}</tbody>
+            </table>
+          </div> : <p className="text-sm text-slate-600">Không tổ chức ăn theo thực đơn mẫu.</p>}
+          <p className="text-xs text-slate-600">Tiền nguyên liệu = định lượng × đơn giá × số HS. Tổng này có thể khác định mức tiền bữa ăn. Gạo được cấp chỉ tính khối lượng.</p>
+        </details>
+      </section>
     </div>
   );
 };

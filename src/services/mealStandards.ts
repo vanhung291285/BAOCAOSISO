@@ -1,0 +1,81 @@
+import type { Campus, ClassItem, Student } from '../types';
+import { isStudentBoarding, matchClassReport } from '../utils/studentUtils';
+
+export const MEALS = ['Sáng', 'Trưa', 'Tối'] as const;
+export const MEAL_BUDGET = [8000, 19250, 19250] as const;
+
+type MealQuantities = readonly [number, number, number];
+type Ingredient = readonly [name: string, unit: string, price: number | null, quantities: MealQuantities];
+
+const mondayMenu: Ingredient[] = [
+  ['Rau, củ, quả', 'kg', 17000, [.070, .087, .085]],
+  ['Cà chua', 'kg', 20000, [.015, 0, 0]],
+  ['Trứng gà ta', 'quả', 4500, [0, 1, 0]],
+  ['Thịt lợn mông, vai sấn', 'kg', 155000, [0, .082, .063]],
+  ['Chả cá thì là', 'kg', 120000, [0, 0, .062]],
+  ['Thịt lợn mông, vai xay', 'kg', 155000, [.040, 0, 0]],
+  ['Đường', 'kg', 25000, [0, .004, 0]],
+  ['Dầu ăn Cái Lân', 'lít', 65000, [.001, .002, .004]],
+];
+
+const tuesdayMenu: Ingredient[] = [
+  ['Rau, củ, quả', 'kg', 17000, [0, .085, .084]],
+  ['Mì tôm Kokomi', 'gói', 4000, [1, 0, 0]],
+  ['Mọc bò viên', 'kg', 155000, [.026, 0, 0]],
+  ['Đậu phụ', 'kg', 25000, [0, .073, 0]],
+  ['Thịt lợn mông, vai sấn', 'kg', 155000, [0, .069, 0]],
+  ['Thịt lợn mông, vai xay', 'kg', 155000, [0, 0, .046]],
+  ['Trứng gà ta', 'quả', 4500, [0, 1, 0]],
+  ['Thịt gà lai', 'kg', 110000, [0, 0, .093]],
+  ['Dầu ăn Cái Lân', 'lít', 65000, [0, .007, .002]],
+];
+
+const fridayMenu: Ingredient[] = [
+  ['Rau, củ, quả', 'kg', 17000, [.070, .087, 0]],
+  ...mondayMenu.filter(([name]) => name === 'Cà chua' || name === 'Trứng gà ta' || name === 'Thịt lợn mông, vai xay' || name === 'Đường'),
+  ['Thịt lợn mông, vai sấn', 'kg', 155000, [0, .082, 0]],
+  ['Dầu ăn Cái Lân', 'lít', 65000, [.001, .002, 0]],
+];
+
+const menus = [[], mondayMenu, tuesdayMenu, mondayMenu, tuesdayMenu, fridayMenu, []];
+
+export function boardingCountsByCampus(classes: ClassItem[], students: Student[], campuses: Campus[]) {
+  const groups = new Map<string, { id: string; name: string; students: number }>();
+  const campusNames = new Map(campuses.map(campus => [campus.id, campus.name]));
+  const classGroups = new Map(classes.map(item => {
+    const id = item.campus_id || '';
+    if (!groups.has(id)) groups.set(id, { id, name: campusNames.get(id) || 'Chưa gán phân hiệu', students: 0 });
+    return [item.id, groups.get(id)!];
+  }));
+  const seen = new Set<string>();
+  for (const student of students) {
+    if (!isStudentBoarding(student) || seen.has(student.id)) continue;
+    const exactGroup = classGroups.get(student.class_id);
+    const matches = exactGroup ? [] : classes.filter(item => matchClassReport(student.class_id, item));
+    const group = exactGroup ?? (matches.length === 1 ? classGroups.get(matches[0].id) : undefined);
+    if (!group) continue;
+    seen.add(student.id);
+    group.students++;
+  }
+  return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+}
+
+export function mealStandardForDay(day: number) {
+  const serves = day >= 1 && day <= 5;
+  const noodleDay = day === 2 || day === 4;
+  const ingredients: Ingredient[] = [
+    ['Muối i ốt', 'kg', 6000, [noodleDay ? 0 : .002, .0032, .0032]],
+    ['Mì chính', 'kg', 65000, [noodleDay ? 0 : .0015, .002, .002]],
+    ['Hành khô', 'kg', 50000, [noodleDay ? 0 : .002, .002, .002]],
+    ['Nước rửa bát', 'lít', 35000, [.001, .0025, .0025]],
+    ['Gạo tẻ (được cấp)', 'kg', null, [noodleDay ? 0 : .180, .180, .180]],
+    ...(menus[day] || []),
+  ];
+  return {
+    budgets: MEAL_BUDGET.map((value, meal) => serves && !(day === 5 && meal === 2) ? value : 0),
+    ingredients: serves ? ingredients.map(([name, unit, price, quantities]) => ({
+      name, unit, price,
+      quantities: quantities.map((quantity, meal) => day === 5 && meal === 2 ? 0 : quantity),
+    })) : [],
+  };
+}
