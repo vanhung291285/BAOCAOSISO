@@ -154,22 +154,6 @@
     gap: 1rem;
   }
 
-  .siso-login-intro { color: #d5e6f1; text-align: center; }
-  .siso-login-intro > p:last-child { font-size: .875rem; line-height: 1.5; }
-  .siso-login-intro h2 {
-    margin-block: .35rem .5rem;
-    font-size: clamp(1.75rem, 4vw, 2.5rem);
-    line-height: 1.05;
-    font-weight: 800;
-    letter-spacing: -.045em;
-    color: #fff;
-  }
-  .siso-eyebrow {
-    font-size: .7rem;
-    letter-spacing: .17em;
-    font-weight: 750;
-    color: #82e7d6;
-  }
   .siso-login-panel { min-width: 0; }
   .siso-login-footer { padding-bottom: calc(.75rem + env(safe-area-inset-bottom)); }
   .siso-login-card {
@@ -205,8 +189,6 @@
       padding: clamp(.75rem, 2.5dvh, 1.5rem) 1rem 1rem;
     }
     .siso-login-stage { gap: .75rem; }
-    .siso-login-intro h2 { margin-block: .2rem .3rem; }
-    .siso-login-intro > p:last-child { font-size: .8rem; }
     .siso-login-card-inner { padding: 1rem; }
     .siso-login-form > :not(:last-child) { margin-block: 0 .55rem; }
     .siso-login input:not([type='checkbox']):not([type='hidden']),
@@ -302,9 +284,6 @@
   @media (min-width: 1024px) {
     .siso-login-main { width: min(100%, 72rem); min-height: 72dvh; padding: 3rem; }
     .siso-login-stage { grid-template-columns: minmax(0, 1fr) minmax(0, 27rem); align-items: center; gap: 5rem; }
-    .siso-login-intro { text-align: left; }
-    .siso-login-intro h2 { font-size: 3.5rem; line-height: 1.15; }
-    .siso-login-intro > p:last-child { font-size: 1rem; line-height: 1.8; max-width: 29rem; }
   }
   @media (max-width: 639px) {
     .siso-navbar h1 { font-size: 11px; }
@@ -418,15 +397,25 @@
   .siso-login-main { width: min(100%, 1180px); min-height: 0; padding: 24px 24px 20px; align-items: flex-start; }
   .siso-login-stage { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px 32px; align-items: stretch; }
   .siso-login-panel, .siso-login-card { display: grid; }
-  .siso-login-intro { text-align: left; color: #556e85; padding: 36px; border: 1px solid #d7e6ee; border-radius: 24px; background: linear-gradient(140deg,#e8f2f6,#edf3f9); }
-  .siso-login-intro h2 { font-size: clamp(28px,3vw,40px); line-height: 1.25; letter-spacing: -.035em; color: #153e60; margin: 14px 0 18px; }
-  .siso-login-intro > p:not(.siso-eyebrow) { font-size: 14px; line-height: 1.8; }
-  .siso-login .siso-eyebrow { font-size: 10px; color: #087c83; letter-spacing: .13em; }
-  .login-feature-list { display: grid; gap: 24px; margin-top: 32px; padding-top: 24px; border-top: 1px solid #ccdde7; }
-  .login-feature-list > div { display: flex; align-items: flex-start; gap: 12px; }
-  .login-feature-list svg { flex-shrink: 0; width: 20px; height: 20px; color: #087e87; margin-top: 2px; }
-  .login-feature-list strong { display: block; font-size: 14px; color: #25465f; font-weight: 700; }
-  .login-feature-list small { display: block; font-size: 12px; line-height: 1.7; margin-top: 3px; }
+  .login-news { min-width: 0; padding: 20px; border: 1px solid #dae3ec; border-radius: 20px; background: white; }
+  .login-news-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 16px; }
+  .login-news-heading h2, .login-news-heading a { display: flex; align-items: center; gap: 6px; color: #08757b; }
+  .login-news-heading h2 { font-size: 16px; font-weight: 800; }
+  .login-news-heading a { font-size: 12px; font-weight: 650; }
+  .login-news-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px; }
+  .login-news h3 { color: #153e60; font-weight: 750; overflow-wrap: anywhere; }
+  .login-news a:hover h3, .login-news-heading a:hover { text-decoration: underline; }
+  .login-news time { display: block; margin-top: 4px; color: #62778c; font-size: 11px; }
+  .login-news-feature img { display: block; width: 100%; aspect-ratio: 8 / 5; height: auto; object-fit: cover; border-radius: 10px; margin-bottom: 10px; }
+  .login-news-feature h3 { font-size: 15px; line-height: 1.4; }
+  .login-news-feature p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; margin-top: 8px; color: #506980; font-size: 13px; line-height: 1.55; }
+  .login-news-related li + li { border-top: 1px solid #e2edf3; }
+  .login-news-related a { display: flex; align-items: flex-start; gap: 8px; padding-block: 8px; }
+  .login-news-related li:first-child a { padding-top: 0; }
+  .login-news-related img { width: clamp(48px, 4.5vw, 72px); height: 48px; flex: none; object-fit: cover; border-radius: 6px; }
+  .login-news-related h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 12px; line-height: 1.35; }
+  .login-news-status { font-size: 13px; color: #506980; }
+
   .siso-login-card { border: 1px solid #dae3ec; border-radius: 20px; box-shadow: 0 8px 32px #183b5610; }
   .siso-login-card-inner { padding: 32px; }
   .login-form-heading { margin-bottom: 24px; }
@@ -459,7 +448,7 @@
   .siso-login-footer { color: #74869a; padding: 16px 24px; font-size: 11px; }
   @media (max-width: 900px) {
     .siso-login-stage { grid-template-columns: minmax(0,1fr); max-width: 480px; margin-inline: auto; gap: 20px; }
-    .siso-login-intro { display: none; }
+    .siso-login-panel { grid-row: 1; }
     .login-school-links > div { grid-template-columns: minmax(0,1fr); gap: 8px; }
     .login-school-links a { grid-column: auto; }
   }
@@ -468,6 +457,8 @@
     .siso-login-banner { border-radius: 12px; }
     .siso-login-main { padding: 12px 12px 16px; }
     .siso-login-card-inner { padding: 20px 16px; }
+    .login-news { padding: 16px; }
+    .login-news-grid { grid-template-columns: minmax(0, 1fr); }
     .login-form-heading, .siso-role-switch { margin-bottom: 16px; }
     .login-form-heading h1 { font-size: 25px; }
     .siso-login input:not([type='checkbox']), .siso-login select { font-size: 16px; }

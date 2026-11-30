@@ -1,3 +1,4 @@
+import { SchoolNews } from '../components/SchoolNews';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSchool } from '../contexts/SchoolContext';
@@ -466,16 +467,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
       <main className="siso-login-main relative z-20 flex-1">
         <div className="siso-login-stage">
-          <section className="siso-login-intro" aria-label="Giới thiệu ứng dụng">
-            <p className="siso-eyebrow">QUẢN LÝ SĨ SỐ HỌC SINH</p>
-            <h2>Mỗi ngày đến lớp,<br />một báo cáo rõ ràng.</h2>
-            <p>Sổ báo cáo sĩ số của {settings?.school_name || 'Trường PTDTBT THCS Xa Dung'}. Điểm danh theo lớp, theo dõi bán trú và tổng hợp báo cáo.</p>
-            <div className="login-feature-list">
-              <div><UserCheck aria-hidden="true" /><span><strong>Báo cáo sĩ số</strong><small>Chọn lớp, kiểm tra số liệu và gửi báo cáo.</small></span></div>
-              <div><Calendar aria-hidden="true" /><span><strong>Theo dõi theo ngày</strong><small>Tra cứu tình hình chuyên cần của lớp.</small></span></div>
-              <div><GraduationCap aria-hidden="true" /><span><strong>Thuận tiện cho giáo viên</strong><small>Sử dụng trên máy tính và điện thoại.</small></span></div>
-            </div>
-          </section>
+          <SchoolNews />
           <div className="siso-login-panel">
           {/* Khung viền kính mờ tinh tế (Bo góc 24px, đổ bóng nhẹ nhàng chuẩn hình gốc) */}
           <div className="siso-login-card w-full">

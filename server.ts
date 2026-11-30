@@ -1,3 +1,4 @@
+import schoolNewsHandler from './api/school-news';
 import staffChatHandler from './api/staff-chat';
 import studentRemarksHandler from './api/ai/student-periodic-remarks';
 import classReportHandler from './api/ai/class-report-summary';
@@ -863,6 +864,7 @@ app.post('/api/ai/individual-assessment', individualAssessmentHandler);
  * Endpoint 3: Natural Language AI Assistant (Chatbot & Voice Commands)
  */
 app.post('/api/ai/chat-assistant', chatAssistantHandler);
+app.get('/api/school-news', schoolNewsHandler);
 app.post('/api/staff-chat', staffChatHandler);
 
 /**
