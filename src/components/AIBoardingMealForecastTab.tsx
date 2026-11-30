@@ -1,11 +1,11 @@
 import type { MealPortionOverrides } from '../types';
-import { boardingCountsByCampus, mealStandardForDay, weeklyIngredientStandards, weeklyOrderQuantity, MEALS, MEAL_BUDGET } from '../services/mealStandards';
+import { boardingCountsByCampus, kitchenIngredients, mealStandardForDay, weeklyIngredientStandards, weeklyOrderQuantity, MEALS, MEAL_BUDGET } from '../services/mealStandards';
 import {plannedMeals} from '../services/mealPlanning';
-import {StorageService} from '../services/storage';
+import {StorageService, subscribeRealtime} from '../services/storage';
 import {getSupabaseClient} from '../services/supabase';
-import {getTodayDateStr,addDaysToDateStr} from '../utils/schoolWeeks';
+import {getTodayDateStr,addDaysToDateStr,formatDateVN} from '../utils/schoolWeeks';
 import {matchClassReport} from '../utils/studentUtils';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useSchool } from '../contexts/SchoolContext';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -32,7 +32,8 @@ interface MealDayForecast {
 
 interface MealForecastData {
   dailyForecasts: MealDayForecast[];
-
+  campusMeals: Array<{ date: string; campusId: string; campusName: string;
+    servings: ReturnType<typeof plannedMeals> }>;
 }
 
 export const AIBoardingMealForecastTab: React.FC = () => {
@@ -44,6 +45,9 @@ export const AIBoardingMealForecastTab: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [menuDay, setMenuDay] = useState(1);
+  const [issueDate, setIssueDate] = useState(getTodayDateStr);
+  const [issueCampus, setIssueCampus] = useState('');
+  const requestVersion = useRef(0);
   const [orderAdjustments, setOrderAdjustments] = useState<Record<string, { stock: number; extra: number }>>({});
   const [campusId, setCampusId] = useState<string | null>(null);
 
@@ -119,6 +123,7 @@ export const AIBoardingMealForecastTab: React.FC = () => {
     return {date,dayOfWeek:['Chủ nhật','Thứ 2','Thứ 3','Thứ 4','Thứ 5','Thứ 6','Thứ 7'][dayIndex]};
   }),[]);
   const fetchForecast=async()=>{
+    const version = ++requestVersion.current;
     setIsLoading(true);setError(null);setForecastData(null);
     try {
       const client=getSupabaseClient();
@@ -137,14 +142,46 @@ export const AIBoardingMealForecastTab: React.FC = () => {
         const p=plannedMeals(d.date,scope,reports,settings||{},offDays);
         return {...d,predictedBreakfast:p.breakfast,predictedLunch:p.lunch,predictedDinner:p.dinner,notes:p.notes};
       });
-      setForecastData({ dailyForecasts });
-    }catch(e:any){setError(e.message||'Không tải được dữ liệu suất ăn.');}
-    finally{setIsLoading(false);}
+      const campusMeals = upcomingDays.flatMap(({ date }) => campusCounts.map(campus => ({
+        date, campusId: campus.id, campusName: campus.name,
+        servings: plannedMeals(date, scope.filter(item => (item.campus_id || '') === campus.id), reports, settings || {}, offDays),
+      })));
+      if (version === requestVersion.current) setForecastData({ dailyForecasts, campusMeals });
+    } catch (error) {
+      if (version === requestVersion.current) setError(error instanceof Error ? error.message : 'Không tải được dữ liệu suất ăn.');
+    } finally {
+      if (version === requestVersion.current) setIsLoading(false);
+    }
   };
 
   useEffect(() => {
-    fetchForecast();
-  }, [scope, settings]);
+    void fetchForecast();
+    let refreshTimer: ReturnType<typeof setTimeout>;
+    const unsubscribe = subscribeRealtime(event => {
+      if (event?.table !== 'boarding_reports') return;
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => void fetchForecast(), 400);
+    });
+    return () => {
+      requestVersion.current++;
+      clearTimeout(refreshTimer);
+      unsubscribe();
+    };
+  }, [scope, campuses, settings]);
+
+  const kitchenDays = (forecastData?.campusMeals ?? []).map(entry => {
+    const day = new Date(`${entry.date}T12:00:00+07:00`).getUTCDay();
+    // Kitchen quantities use the saved configuration, including on exported sheets.
+    return { ...entry, ...kitchenIngredients(day, entry.servings, savedOverrides) };
+  });
+  const visibleKitchenDays = kitchenDays.filter(day => day.date === issueDate &&
+    (!issueCampus || issueCampus === `campus:${day.campusId}`));
+  const kitchenStatus = (day: typeof kitchenDays[number]) => {
+    const { open, submitted, notes } = day.servings;
+    if (day.missingMeals.length) return `Thiếu định mức bữa ${day.missingMeals.join(', ')}. ${notes}`;
+    if (submitted < open) return `Tạm tính · ${notes}`;
+    return notes;
+  };
 
   // Export to Excel
   const handleExportExcel = () => {
@@ -200,6 +237,18 @@ export const AIBoardingMealForecastTab: React.FC = () => {
       'Tổng toàn trường': Math.round(item.total * 10000) / 10000,
     }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(orderingRows), 'Goi_thuc_pham_tuan');
+    const kitchenRows = kitchenDays.flatMap(day => {
+      const header = { 'Ngày': day.date, 'Phân hiệu': day.campusName,
+        'Lớp đã báo': day.servings.submitted, 'Lớp cần báo': day.servings.open,
+        'Suất sáng': day.servings.breakfast, 'Suất trưa': day.servings.lunch, 'Suất tối': day.servings.dinner,
+        'Trạng thái': kitchenStatus(day) };
+      if (!day.ingredients.length) return [{ ...header, 'Tên hàng': '' }];
+      return day.ingredients.map(item => ({ ...header, 'Tên hàng': item.name, 'ĐVT': item.unit,
+        'Định mức sáng/HS': item.quantities[0], 'Định mức trưa/HS': item.quantities[1], 'Định mức tối/HS': item.quantities[2],
+        'Lượng sáng': item.issuedByMeal[0], 'Lượng trưa': item.issuedByMeal[1], 'Lượng tối': item.issuedByMeal[2],
+        'Tổng lượng': item.total, 'Đơn giá': item.price ?? 'Được cấp', 'Thành tiền (đ)': item.cost ?? '' }));
+    });
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(kitchenRows), 'Nha_bep_theo_bao_an');
     XLSX.writeFile(wb, `Du_Bao_Ban_Tru_AI_${activeYear?.name || '2026-2027'}.xlsx`);
   };
 
@@ -354,6 +403,54 @@ export const AIBoardingMealForecastTab: React.FC = () => {
 
         </div>
       ) : null}
+      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h3 className="font-black text-slate-900">Dự trù xuất thực phẩm theo báo ăn GVCN</h3>
+            <p className="text-sm text-slate-600">Lượng xuất từng bữa = suất đã báo × định mức khẩu phần đã lưu.</p>
+          </div>
+          <div className="flex flex-wrap gap-3 text-sm">
+            <label>Ngày <select className="rounded-lg border border-slate-300 p-2" value={issueDate}
+              onChange={event => setIssueDate(event.target.value)}>
+              {upcomingDays.map(day => <option key={day.date} value={day.date}>{day.dayOfWeek} · {formatDateVN(day.date)}</option>)}
+            </select></label>
+            <label>Phân hiệu <select className="rounded-lg border border-slate-300 p-2" value={issueCampus}
+              onChange={event => setIssueCampus(event.target.value)}>
+              <option value="">Tất cả phân hiệu</option>
+              {campusCounts.map(campus => <option key={campus.id} value={`campus:${campus.id}`}>{campus.name}</option>)}
+            </select></label>
+          </div>
+        </div>
+        {isLoading && <p className="text-sm text-slate-600">Đang đối chiếu báo ăn…</p>}
+        {!isLoading && !visibleKitchenDays.length && <p className="text-sm text-slate-600">
+          {error ? 'Chưa tải được báo ăn để tính lượng xuất.' : 'Chưa có phân hiệu trong phạm vi đã chọn.'}
+        </p>}
+        {visibleKitchenDays.map(day => <div key={day.campusId} className="rounded-xl border border-slate-200 p-3">
+          <h4 className="text-sm font-bold">{day.campusName} · Sáng {money(day.servings.breakfast)} · Trưa {money(day.servings.lunch)} · Tối {money(day.servings.dinner)} suất</h4>
+          <p className={day.servings.submitted < day.servings.open || day.missingMeals.length ? 'text-sm text-amber-800' : 'text-sm text-slate-600'}>
+            {kitchenStatus(day)}
+          </p>
+          {!!day.ingredients.length && <div className="mt-2 overflow-x-auto">
+            <table className="w-full whitespace-nowrap text-sm">
+              <thead className="bg-slate-100 text-left"><tr>
+                {['Tên hàng', 'ĐVT', ...MEALS, 'Tổng lượng xuất', 'Đơn giá (đ)', 'Thành tiền (đ)']
+                  .map(label => <th key={label} className="px-3 py-2">{label}</th>)}
+              </tr></thead>
+              <tbody>{day.ingredients.map(item => <tr key={item.name} className="border-b border-slate-100">
+                <th scope="row" className="px-3 py-2 text-left">{item.name}</th><td className="px-3 py-2">{item.unit}</td>
+                {item.issuedByMeal.map((amount, meal) => <td key={meal} className="px-3 py-2">{quantityText(amount)}</td>)}
+                <td className="px-3 py-2 font-bold">{quantityText(item.total)}</td>
+                <td className="px-3 py-2">{item.price === null ? 'Được cấp' : money(item.price)}</td>
+                <td className="px-3 py-2">{item.cost === null ? '–' : money(item.cost)}</td>
+              </tr>)}</tbody>
+              <tfoot className="bg-emerald-50 font-bold"><tr>
+                <th colSpan={7} scope="row" className="px-3 py-2 text-left">Tổng tiền dự trù</th>
+                <td className="px-3 py-2">{money(day.ingredients.reduce((total, item) => total + (item.cost ?? 0), 0))}</td>
+              </tr></tfoot>
+            </table>
+          </div>}
+        </div>)}
+      </section>
       <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>

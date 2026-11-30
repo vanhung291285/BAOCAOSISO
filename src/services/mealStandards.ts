@@ -102,3 +102,21 @@ export function weeklyOrderQuantity(quantityPerStudent: number, students: number
   const required = Math.round(quantityPerStudent * students * 10000) / 10000;
   return Math.round(Math.max(0, required + extra - stock) * 10000) / 10000;
 }
+
+export function kitchenIngredients(
+  day: number,
+  servings: { breakfast: number; lunch: number; dinner: number },
+  overrides?: MealPortionOverrides,
+) {
+  const standard = mealStandardForDay(day, overrides);
+  const counts = [servings.breakfast, servings.lunch, servings.dinner];
+  const missingMeals = MEALS.filter((_, meal) => counts[meal] > 0 &&
+    !standard.ingredients.some(item => item.quantities[meal] > 0));
+  const ingredients = standard.ingredients.flatMap(item => {
+    const quantities = item.quantities.map((portion, meal) => portion * counts[meal]);
+    const total = Math.round(quantities.reduce((sum, quantity) => sum + quantity, 0) * 10000) / 10000;
+    return total > 0 ? [{ ...item, issuedByMeal: quantities, total,
+      cost: item.price === null ? null : total * item.price }] : [];
+  });
+  return { ingredients, missingMeals };
+}

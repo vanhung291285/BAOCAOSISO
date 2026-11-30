@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { boardingCountsByCampus, mealStandardForDay, weeklyIngredientStandards, weeklyOrderQuantity } from '../src/services/mealStandards';
+import { boardingCountsByCampus, kitchenIngredients, mealStandardForDay, weeklyIngredientStandards, weeklyOrderQuantity } from '../src/services/mealStandards';
 import type { Campus, ClassItem, Student } from '../src/types';
 
 test('uses the published budget, Friday schedule and supplied rice quantities', () => {
@@ -47,4 +47,16 @@ test('applies saved portions and price for one weekday and updates the weekly or
   assert.equal(weeklyIngredientStandards(changes).find(row => row.name === egg.name)?.quantity, 6);
   assert.equal(mealStandardForDay(5, { '5': { [egg.name]: { quantities: [0, 1, 10] } } })
     .ingredients.find(row => row.name === egg.name)?.quantities[2], 0);
+});
+
+test('kitchen issue multiplies each portion by the reported meal count', () => {
+  const meals = { breakfast: 100, lunch: 80, dinner: 0 };
+  const result = kitchenIngredients(1, meals);
+  const vegetables = result.ingredients.find(row => row.name === 'Rau, củ, quả')!;
+  assert.equal(vegetables.total, 13.96);
+  assert.equal(vegetables.issuedByMeal[2], 0);
+  assert.equal(vegetables.cost, 237320);
+  assert.equal(result.ingredients.find(row => row.name.startsWith('Gạo'))?.cost, null);
+  assert.deepEqual(kitchenIngredients(5, { ...meals, dinner: 12 }).missingMeals, ['Tối']);
+  assert.deepEqual(kitchenIngredients(6, meals).missingMeals, ['Sáng', 'Trưa']);
 });
