@@ -10,8 +10,8 @@ export const SettingsReportTemplatePage: React.FC = () => {
   const [boardingSheetTitle, setBoardingSheetTitle] = useState(settings?.boarding_sheet_title || 'SỔ CHẤM ĂN HỌC SINH BÁN TRÚ');
   const [inputMode, setInputMode] = useState<InputCalculationMode>(settings?.input_mode || 'MODE_1_TOTAL_PRESENT');
   const [footerText, setFooterText] = useState(settings?.footer_text || 'Số liệu được tổng hợp tự động từ phần mềm báo cáo sĩ số hàng ngày.');
-  const [developerName, setDeveloperName] = useState(settings?.developer_name || 'Vũ Văn Hùng');
-  const [developerContact, setDeveloperContact] = useState(settings?.developer_contact || 'SĐT: 0984246993');
+  const [developerName, setDeveloperName] = useState(settings?.developer_name ?? 'Vũ Văn Hùng');
+  const [developerContact, setDeveloperContact] = useState(settings?.developer_contact ?? 'SĐT: 0984246993');
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
@@ -22,10 +22,11 @@ export const SettingsReportTemplatePage: React.FC = () => {
       setBoardingSheetTitle(settings.boarding_sheet_title || 'SỔ CHẤM ĂN HỌC SINH BÁN TRÚ');
       setInputMode(settings.input_mode || 'MODE_1_TOTAL_PRESENT');
       setFooterText(settings.footer_text || 'Số liệu được tổng hợp tự động từ phần mềm báo cáo sĩ số hàng ngày.');
-      setDeveloperName(settings.developer_name || 'Vũ Văn Hùng');
-      setDeveloperContact(settings.developer_contact || 'SĐT: 0984246993');
+      setDeveloperName(settings.developer_name ?? 'Vũ Văn Hùng');
+      setDeveloperContact(settings.developer_contact ?? 'SĐT: 0984246993');
     }
-  }, [settings]);
+  }, [settings?.report_title, settings?.boarding_sheet_title, settings?.input_mode,
+    settings?.footer_text, settings?.developer_name, settings?.developer_contact]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,8 +40,8 @@ export const SettingsReportTemplatePage: React.FC = () => {
         boarding_sheet_title: boardingSheetTitle,
         input_mode: inputMode,
         footer_text: footerText,
-        developer_name: developerName,
-        developer_contact: developerContact,
+        developer_name: developerName.trim(),
+        developer_contact: developerContact.trim(),
       });
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 3000);

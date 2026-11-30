@@ -315,8 +315,10 @@ const AppContent: React.FC = () => {
                       <span className="text-slate-300">|</span>
                       <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 bg-slate-50 px-2.5 py-1 rounded-full border border-slate-200">
                         <Code2 className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" />
-                        <span>Ứng dụng phát triển bởi: <strong className="text-slate-900 font-bold">{settings?.developer_name || 'Vũ Văn Hùng'}</strong></span>
-                        <span className="text-slate-600 font-medium">({settings?.developer_contact || 'SĐT: 0984246993'})</span>
+                        <span>Ứng dụng phát triển bởi: <strong className="text-slate-900 font-bold">{settings?.developer_name ?? 'Vũ Văn Hùng'}</strong></span>
+                        {(settings?.developer_contact ?? 'SĐT: 0984246993') && (
+                          <span className="text-slate-600 font-medium">({settings?.developer_contact ?? 'SĐT: 0984246993'})</span>
+                        )}
                       </span>
                     </div>
                   </div>

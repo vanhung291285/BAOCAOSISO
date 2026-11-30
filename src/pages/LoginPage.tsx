@@ -846,7 +846,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
           <span>© 2026 Bản quyền thuộc về Hệ thống Quản lý Giáo dục.</span>
           <span>
-            Hỗ trợ kỹ thuật: <strong>{settings?.developer_name || 'Vũ Văn Hùng'} – {settings?.developer_contact || 'SĐT: 0984246993'}</strong>
+            Hỗ trợ kỹ thuật: <strong>{settings?.developer_name ?? 'Vũ Văn Hùng'}{(settings?.developer_contact ?? 'SĐT: 0984246993') && <> – {settings?.developer_contact ?? 'SĐT: 0984246993'}</>}</strong>
           </span>
         </div>
       </footer>

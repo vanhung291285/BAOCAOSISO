@@ -863,13 +863,8 @@ export const StorageService = {
     if (s && (s.report_title === 'BÁO CÁO HỌC SINH SĨ SỐ HỌC SINH' || s.report_title?.includes('HỌC SINH SĨ SỐ HỌC SINH'))) {
       s.report_title = s.report_title.replace('BÁO CÁO HỌC SINH SĨ SỐ HỌC SINH', 'BÁO CÁO SĨ SỐ HỌC SINH');
     }
-    if (s && (s.developer_name === undefined || s.developer_name === 'Nguyễn Hùng')) {
-      s.developer_name = 'Vũ Văn Hùng';
-      s.developer_contact = 'SĐT: 0984246993';
-    }
-    if (s && (!s.developer_contact || s.developer_contact === 'hungthcsnongu@gmail.com')) {
-      s.developer_contact = 'SĐT: 0984246993';
-    }
+    s.developer_name ??= 'Vũ Văn Hùng';
+    s.developer_contact ??= 'SĐT: 0984246993';
     if (s && s.address && s.address.includes('Huyện Điện Biên Đông')) {
       s.address = s.address.replace(', Huyện Điện Biên Đông', '').replace('Huyện Điện Biên Đông, ', '').replace('Huyện Điện Biên Đông', '').trim();
     }
@@ -941,7 +936,7 @@ export const StorageService = {
 
         let curPayload: any = { ...cloudPayload };
         let committed = false;
-        for (let attempt = 0; attempt < 8; attempt++) {
+        for (let attempt = Object.keys(cloudPayload).length; attempt > 0; attempt--) {
           const { error } = await supabase.from('school_settings').upsert(curPayload);
           if (!error) { committed = true; break; }
 

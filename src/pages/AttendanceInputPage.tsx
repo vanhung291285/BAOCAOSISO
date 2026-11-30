@@ -40,7 +40,6 @@ import {
   MapPin,
   Volume2,
   Code2,
-  Phone,
   ExternalLink,
   Globe,
   FileCheck2,
@@ -69,6 +68,8 @@ export const AttendanceInputPage: React.FC<AttendanceInputPageProps> = ({
   onNavigate,
 }) => {
   const { settings, classes, campuses, indicators, students, updateStudent, activeYear } = useSchool();
+  const developerName = settings?.developer_name ?? 'Vũ Văn Hùng';
+  const developerContact = settings?.developer_contact ?? 'SĐT: 0984246993';
   const { currentUser, isGVCN, isAdmin, isBGH, logout } = useAuth();
   const { testSound, isSoundEnabled, isAudioBlocked } = useNotifications();
   const [isPlayingSoundTest, setIsPlayingSoundTest] = useState(false);
@@ -2609,25 +2610,14 @@ export const AttendanceInputPage: React.FC<AttendanceInputPageProps> = ({
           </div>
           <div>
             <div className="font-black text-slate-900 text-sm">
-              Ứng dụng được phát triển bởi: <span className="text-blue-700">Vũ Văn Hùng</span>
+              Ứng dụng được phát triển bởi: <span className="text-blue-700">{developerName}</span>
             </div>
-            <div className="text-[11px] text-slate-500 font-medium flex items-center gap-1.5 mt-0.5">
-              <span>Hỗ trợ kỹ thuật:</span>
-              <a href="tel:0984246993" className="font-bold text-blue-700 hover:underline inline-flex items-center gap-1">
-                <Phone className="w-3 h-3 text-blue-600" />
-                SĐT: 0984246993
-              </a>
-            </div>
+            {developerContact && (
+              <p className="mt-0.5 break-words text-[11px] text-slate-500">
+                Hỗ trợ kỹ thuật: {developerContact}
+              </p>
+            )}
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <a
-            href="tel:0984246993"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs transition-all active:scale-95"
-          >
-            <Phone className="w-3.5 h-3.5" />
-            <span>Gọi hỗ trợ: 0984246993</span>
-          </a>
         </div>
       </div>
 
@@ -2704,7 +2694,7 @@ export const AttendanceInputPage: React.FC<AttendanceInputPageProps> = ({
 
           {/* Subtitle - Thông tin nhà phát triển */}
           <div className="text-center text-[11px] text-slate-400 font-medium">
-            <span>Ứng dụng phát triển bởi: <strong className="text-slate-600 font-bold">Vũ Văn Hùng</strong> - <a href="tel:0984246993" className="font-bold text-blue-900 hover:underline">0984246993</a></span>
+            <span>Ứng dụng phát triển bởi: <strong className="text-slate-600 font-bold">{developerName}</strong>{developerContact && <> – {developerContact}</>}</span>
           </div>
         </div>
       </div>
