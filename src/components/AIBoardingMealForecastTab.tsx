@@ -44,7 +44,18 @@ export const AIBoardingMealForecastTab: React.FC = () => {
   const [forecastData, setForecastData] = useState<MealForecastData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [issueDate, setIssueDate] = useState(getTodayDateStr);
+  const [today, setToday] = useState(getTodayDateStr);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const issueDate = selectedDate ?? today;
+  useEffect(() => {
+    const updateToday = () => setToday(getTodayDateStr());
+    const timer = window.setInterval(updateToday, 15000);
+    window.addEventListener('focus', updateToday);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', updateToday);
+    };
+  }, []);
   const menuDay = new Date(`${issueDate}T12:00:00+07:00`).getUTCDay();
   const [issueCampus, setIssueCampus] = useState('');
   const requestVersion = useRef(0);
@@ -139,10 +150,10 @@ export const AIBoardingMealForecastTab: React.FC = () => {
     }));
   };
   const upcomingDays=useMemo(()=>Array.from({length:7},(_,i)=>{
-    const date=addDaysToDateStr(getTodayDateStr(),i);
+    const date=addDaysToDateStr(today,i);
     const dayIndex=new Date(`${date}T12:00:00+07:00`).getUTCDay();
     return {date,dayOfWeek:['Chủ nhật','Thứ 2','Thứ 3','Thứ 4','Thứ 5','Thứ 6','Thứ 7'][dayIndex]};
-  }),[]);
+  }),[today]);
   const fetchForecast=async()=>{
     const version = ++requestVersion.current;
     setIsLoading(true);setError(null);setForecastData(null);
@@ -189,7 +200,7 @@ export const AIBoardingMealForecastTab: React.FC = () => {
       clearTimeout(refreshTimer);
       unsubscribe();
     };
-  }, [scope, campuses, settings, issueDate]);
+  }, [scope, campuses, settings, upcomingDays, issueDate]);
 
   const kitchenDays = (forecastData?.campusMeals ?? []).map(entry => {
     const day = new Date(`${entry.date}T12:00:00+07:00`).getUTCDay();
@@ -415,8 +426,10 @@ export const AIBoardingMealForecastTab: React.FC = () => {
           </div>
           <div className="flex flex-wrap gap-3 text-sm">
             <label>Ngày <input type="date" className="rounded-lg border border-slate-300 p-2" value={issueDate}
-              onChange={event => { if (event.target.value) setIssueDate(event.target.value); }} />
+              onChange={event => { if (event.target.value) setSelectedDate(event.target.value); }} />
             </label>
+            <button type="button" onClick={() => setSelectedDate(null)}
+              className="rounded-lg border border-slate-300 px-3 py-2">Hôm nay</button>
             <label>Phân hiệu <select className="rounded-lg border border-slate-300 p-2" value={issueCampus}
               onChange={event => setIssueCampus(event.target.value)}>
               <option value="">Tất cả phân hiệu</option>
@@ -459,12 +472,12 @@ export const AIBoardingMealForecastTab: React.FC = () => {
           <div>
             <h3 className="text-base font-black text-slate-900">Định mức bữa ăn theo phân hiệu</h3>
             <p className="text-sm text-slate-600">
-              Theo bảng công khai tháng 11/2026. Sáng {money(MEAL_BUDGET[0])} đ, trưa {money(MEAL_BUDGET[1])} đ, tối {money(MEAL_BUDGET[2])} đ. Đủ 3 bữa là 46.500 đ/HS/ngày.
+              Ngày {menuLabel} · Mức khoán chuẩn/HS: sáng {money(MEAL_BUDGET[0])} đ, trưa {money(MEAL_BUDGET[1])} đ, tối {money(MEAL_BUDGET[2])} đ.
             </p>
           </div>
           <label className="text-sm font-semibold">Ngày định mức
             <input type="date" className="ml-2 rounded-lg border border-slate-300 p-2" value={issueDate}
-              onChange={event => { if (event.target.value) setIssueDate(event.target.value); }} />
+              onChange={event => { if (event.target.value) setSelectedDate(event.target.value); }} />
           </label>
         </div>
         <p className="text-sm text-slate-600">Số liệu theo báo ăn GVCN ngày {menuLabel}. Định mức chỉnh và lưu chỉ áp dụng cho ngày đã chọn.</p>
