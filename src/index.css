@@ -388,10 +388,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .siso-login-quote-text {
-      animation: none;
-      max-width: 100%;
-      margin-inline: auto;
-      white-space: normal;
+      animation-duration: 18s !important;
     }
   }
   .siso-login-footer::before { max-width: 1132px; margin: 0 auto 12px; }
