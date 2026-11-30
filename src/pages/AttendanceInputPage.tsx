@@ -1178,10 +1178,13 @@ export const AttendanceInputPage: React.FC<AttendanceInputPageProps> = ({
   }, [selectedClassId, enabledIndicators, formValues, inputMode, absentStudents]);
 
   const isValid = validationResult.isValid;
+  const canSubmit = formScope === currentScope && !isSaving && !isLoadingReport && !loadError && !saveConflict;
 
   // Save report
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+
+    if (!canSubmit || isLocked || !currentUser || !selectedClassId) return;
 
     if (!validationResult.isValid && validationResult.error) {
       setToastMessage({
@@ -1191,7 +1194,7 @@ export const AttendanceInputPage: React.FC<AttendanceInputPageProps> = ({
       return;
     }
 
-    if (isSaving || isLoadingReport || loadError || isLocked || !isValid || !currentUser || !selectedClassId) return;
+    if (!isValid) return;
 
     setIsSaving(true);
     try {
@@ -1529,6 +1532,7 @@ export const AttendanceInputPage: React.FC<AttendanceInputPageProps> = ({
             <button
               type="button"
               onClick={handleExit}
+              disabled={isSaving}
               className="p-1.5 rounded-lg bg-blue-800/80 hover:bg-blue-700 active:scale-95 text-blue-100 hover:text-white transition-all cursor-pointer shrink-0"
               title={isGVCN ? "Thoát về cửa sổ đăng nhập" : "Thoát quay về Bảng điều khiển"}
             >
@@ -1550,6 +1554,7 @@ export const AttendanceInputPage: React.FC<AttendanceInputPageProps> = ({
                 <span className="text-xs sm:text-sm font-bold text-blue-200 mr-1.5 hidden xs:inline">Lớp:</span>
                 <select
                   value={selectedClassId}
+                  disabled={isSaving}
                   onChange={(e) => setSelectedClassId(e.target.value)}
                   className="bg-blue-800 text-white font-black text-xs sm:text-sm rounded-lg px-2 py-1 pr-6 border border-blue-700 focus:outline-none appearance-none cursor-pointer max-w-[150px] sm:max-w-xs truncate"
                 >
@@ -1617,6 +1622,7 @@ export const AttendanceInputPage: React.FC<AttendanceInputPageProps> = ({
             <button
               type="button"
               onClick={() => setSelectedDate(addDaysToDateStr(selectedDate, -1))}
+              disabled={isSaving}
               className="px-2.5 py-1 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 rounded-lg shrink-0 transition-colors cursor-pointer border border-slate-200"
               title="Xem ngày trước"
             >
@@ -1627,6 +1633,7 @@ export const AttendanceInputPage: React.FC<AttendanceInputPageProps> = ({
               <input
                 type="date"
                 value={selectedDate}
+                disabled={isSaving}
                 onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
                 className="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10"
                 title="Chạm để mở lịch chọn ngày"
@@ -1650,6 +1657,7 @@ export const AttendanceInputPage: React.FC<AttendanceInputPageProps> = ({
                     }}
                     className="relative z-20 text-[10px] font-bold text-blue-700 bg-blue-100 hover:bg-blue-200 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
                     title="Về ngày hôm nay"
+                    disabled={isSaving}
                   >
                     Hôm nay
                   </button>
@@ -1660,6 +1668,7 @@ export const AttendanceInputPage: React.FC<AttendanceInputPageProps> = ({
             <button
               type="button"
               onClick={() => setSelectedDate(addDaysToDateStr(selectedDate, 1))}
+              disabled={isSaving}
               className="px-2.5 py-1 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 rounded-lg shrink-0 transition-colors cursor-pointer border border-slate-200"
               title="Xem ngày sau"
             >
@@ -1750,7 +1759,7 @@ export const AttendanceInputPage: React.FC<AttendanceInputPageProps> = ({
       {loadError && <button type="button" onClick={()=>void loadClassReport()} className="m-3 rounded-lg bg-white px-4 py-2 font-bold text-blue-800 ring-1">Thử tải lại dữ liệu máy chủ</button>}
 
       {/* 3. KHU VỰC NỘI DUNG CHÍNH (ĐƯA SỐ LIỆU LÊN TRÊN CÙNG) */}
-      <main className="attendance-main w-full max-w-5xl min-w-0 mx-auto px-3 sm:px-4 pt-3 space-y-3.5">
+      <main inert={isSaving || formScope !== currentScope || isLoadingReport || loadError} className="attendance-main w-full max-w-5xl min-w-0 mx-auto px-3 sm:px-4 pt-3 space-y-3.5">
         {/* Banner thông báo khi báo cáo bị khóa */}
         {isLocked && (
           <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-300 flex items-center gap-2.5 text-xs text-slate-700">
@@ -2672,7 +2681,7 @@ export const AttendanceInputPage: React.FC<AttendanceInputPageProps> = ({
               <button
                 type="button"
                 onClick={handleSubmit}
-                disabled={!isValid || isSaving || isLoadingReport || loadError || saveConflict}
+                disabled={!isValid || !canSubmit}
                 className={`min-w-0 flex-1 w-0 max-w-full bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold py-3 px-4 rounded-xl shadow-md transition-all flex items-center justify-center gap-2 text-base ${
                   isValid && !isSaving
                     ? 'cursor-pointer shadow-emerald-700/25 active:scale-[0.99]'

@@ -34,7 +34,7 @@ import {
   CampusWeeklySummary,
   WeeklyDayData,
 } from '../types';
-import { safeSetItem } from '../utils/safeStorage';
+import { safeGetItem, safeSetItem } from '../utils/safeStorage';
 import { getSupabaseClient, isSupabaseConnected, getSupabaseCredentials } from './supabase';
 import {
   DEFAULT_WEEK1_START_DATE,
@@ -745,6 +745,15 @@ export function ensureInitialized() {
 
     // Không tự xóa bản ghi học sinh trên máy chủ khi chỉ mở trang.
     // Chỉ quản trị viên mới chủ động chạy công cụ dọn dữ liệu sau khi sao lưu.
+  }
+}
+
+function readCachedRows<T extends object>(key: string): T[] {
+  try {
+    const rows: unknown = JSON.parse(safeGetItem(key) ?? '[]');
+    return Array.isArray(rows) ? rows.filter(row => row && typeof row === 'object') : [];
+  } catch {
+    return [];
   }
 }
 
@@ -3332,11 +3341,9 @@ export const StorageService = {
       .select('*').eq('report_id', report.id);
     if (valueError) throw new Error(`Không tải được chỉ tiêu Supabase: ${valueError.message}`);
     // Cache only after BOTH cloud reads succeed; never return stale local rows as authoritative.
-    const rawReports = localStorage.getItem(STORAGE_KEYS.REPORTS);
-    const existing: DailyReport[] = rawReports ? JSON.parse(rawReports) : [];
+    const existing = readCachedRows<DailyReport>(STORAGE_KEYS.REPORTS);
     safeSetItem(STORAGE_KEYS.REPORTS, existing.filter(r => r.id !== report.id && !(ids.includes(r.class_id) && String(r.report_date).split('T')[0] === date)).concat(report));
-    const rawValues = localStorage.getItem(STORAGE_KEYS.VALUES);
-    const oldValues: DailyReportValue[] = rawValues ? JSON.parse(rawValues) : [];
+    const oldValues = readCachedRows<DailyReportValue>(STORAGE_KEYS.VALUES);
     safeSetItem(STORAGE_KEYS.VALUES, oldValues.filter(v => v.report_id !== report.id).concat((values || []) as DailyReportValue[]));
     return { report, values: (values || []) as DailyReportValue[] };
   },
@@ -3413,8 +3420,7 @@ export const StorageService = {
     const targetClass = allClasses.find((c) => matchClassReport(classId, c)) || null;
     const canonicalClassId = targetClass?.id || classId;
 
-    const rawReports = localStorage.getItem(STORAGE_KEYS.REPORTS);
-    const reports: DailyReport[] = rawReports ? JSON.parse(rawReports) : [];
+    const reports = readCachedRows<DailyReport>(STORAGE_KEYS.REPORTS);
     const cleanDate = (d: any) => String(d || '').split('T')[0].trim();
     const cleanReportDate = cleanDate(reportDate);
 
@@ -3520,8 +3526,8 @@ export const StorageService = {
     // Cloud writes above succeeded. Local copies are non-authoritative caches only.
     report.id = effectiveReportId;
     // Merge with the latest cache, so simultaneous saves for other classes are retained.
-    const latestReports: DailyReport[] = JSON.parse(localStorage.getItem(STORAGE_KEYS.REPORTS) || '[]');
-    const latestValues: DailyReportValue[] = JSON.parse(localStorage.getItem(STORAGE_KEYS.VALUES) || '[]');
+    const latestReports = readCachedRows<DailyReport>(STORAGE_KEYS.REPORTS);
+    const latestValues = readCachedRows<DailyReportValue>(STORAGE_KEYS.VALUES);
     safeSetItem(STORAGE_KEYS.REPORTS, latestReports.filter(r =>
       r.id !== reportId && r.id !== effectiveReportId &&
       !(r.class_id === canonicalClassId && cleanDate(r.report_date) === cleanReportDate)
