@@ -475,7 +475,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
       <main className="siso-login-main relative z-20 flex-1">
         <div className="siso-login-stage">
-          <SchoolNews />
           <div className="siso-login-panel">
           {/* Khung viền kính mờ tinh tế (Bo góc 24px, đổ bóng nhẹ nhàng chuẩn hình gốc) */}
           <div className="siso-login-card w-full">
@@ -812,6 +811,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             </div>
           </div>
           </div>
+          <SchoolNews />
           <nav className="login-school-links" aria-labelledby="school-links-title">
             <h2 id="school-links-title" className="mb-2 text-center text-xs font-semibold text-slate-200">
               Liên kết nhà trường
@@ -843,12 +843,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
           BOTTOM FOOTER: BẢN QUYỀN & HỖ TRỢ KỸ THUẬT
          ======================================================== */}
       <footer className="siso-login-footer relative z-20 w-full py-3 px-4 text-center text-[10px] sm:text-xs text-slate-400/90 font-medium select-none">
-        <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
-          <span>© 2026 Bản quyền thuộc về Hệ thống Quản lý Giáo dục.</span>
-          <span>
-            Hỗ trợ kỹ thuật: <strong>{settings?.developer_name ?? 'Vũ Văn Hùng'}{(settings?.developer_contact ?? 'SĐT: 0984246993') && <> – {settings?.developer_contact ?? 'SĐT: 0984246993'}</>}</strong>
-          </span>
-        </div>
+        <p>Bản quyền thuộc về Trường PTDTBT THCS Xa Dung - Sản phẩm được phát Triển bởi Đoàn Thiện Nhân - Triệu Yến Nhi - GV hướng dẫn: Vũ Văn Hùng</p>
       </footer>
 
       {/* ========================================================

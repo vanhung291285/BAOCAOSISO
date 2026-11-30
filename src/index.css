@@ -395,7 +395,7 @@
   .siso-login-header { max-width: 1384px; padding: calc(12px + env(safe-area-inset-top)) 24px 0; }
   .siso-login-banner { display: block; width: 100%; height: auto; border-radius: 18px; box-shadow: 0 6px 24px #174b701c; }
   .siso-login-main { width: min(100%, 1280px); min-height: 0; padding: 24px 24px 20px; align-items: flex-start; }
-  .siso-login-stage { grid-template-columns: minmax(0, 1fr) clamp(340px, 32vw, 410px); gap: 24px 28px; align-items: stretch; }
+  .siso-login-stage { grid-template-columns: clamp(340px, 32vw, 410px) minmax(0, 1fr); gap: 24px 28px; align-items: stretch; }
   .siso-login-panel, .siso-login-card { display: grid; }
   .login-news, .siso-login-card {
     border: 1px solid #a7ccd7;
