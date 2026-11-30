@@ -34,7 +34,7 @@ import {
   CampusWeeklySummary,
   WeeklyDayData,
 } from '../types';
-import { safeSetItem } from '../utils/safeStorage';
+import { safeGetItem, safeSetItem } from '../utils/safeStorage';
 import { getSupabaseClient, isSupabaseConnected, getSupabaseCredentials } from './supabase';
 import {
   DEFAULT_WEEK1_START_DATE,
@@ -437,7 +437,7 @@ function ensureRealtimeChannel() {
               let newS = payload.new as SchoolSettings;
               const ext = extractExtSettingsFromFooter(newS.footer_text);
               if (ext) {
-                newS = { ...newS, ...ext };
+                newS = { ...newS, ...ext, logo_url: newS.logo_url ?? ext.logo_url ?? '', updated_at: newS.updated_at };
               }
               newS.footer_text = cleanFooterText(newS.footer_text);
               localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(newS));
@@ -521,6 +521,7 @@ export function subscribeRealtime(callback: (event: { table: string; payload?: a
   };
   const handleBroadcast = (e: MessageEvent) => {
     if ((e.data?.table === 'school_settings' || e.data?.table === 'settings') && e.data?.payload) {
+      invalidateCache('school_settings');
       try {
         localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(e.data.payload));
       } catch {}
@@ -748,6 +749,15 @@ export function ensureInitialized() {
   }
 }
 
+function readCachedRows<T extends object>(key: string): T[] {
+  try {
+    const rows: unknown = JSON.parse(safeGetItem(key) ?? '[]');
+    return Array.isArray(rows) ? rows.filter(row => row && typeof row === 'object') : [];
+  } catch {
+    return [];
+  }
+}
+
 export function readCachedProfiles(): Profile[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEYS.PROFILES) ?? 'null');
@@ -794,7 +804,7 @@ export const StorageService = {
             // 1. Phục hồi cấu hình mở rộng (Thứ 6, Thứ 7, Tên sổ, Chế độ tính toán...) từ footer_text nếu bảng chưa có cột
             const ext = extractExtSettingsFromFooter(s.footer_text);
             if (ext) {
-              s = { ...s, ...ext };
+              s = { ...s, ...ext, logo_url: s.logo_url ?? ext.logo_url ?? '', updated_at: s.updated_at };
             }
             s.footer_text = cleanFooterText(s.footer_text);
           }
@@ -840,7 +850,6 @@ export const StorageService = {
       }
     }
 
-    let needsSave = false;
     
     if (s && !s.enable_campuses) {
       // Auto-enable if we have campuses in DB
@@ -848,36 +857,29 @@ export const StorageService = {
       const campuses = campusesRaw ? JSON.parse(campusesRaw) : [];
       if (campuses.length > 0) {
         s.enable_campuses = true;
-        needsSave = true;
       }
     }
 
     if (s && (s.report_title === 'BÁO CÁO HỌC SINH SĨ SỐ HỌC SINH' || s.report_title?.includes('HỌC SINH SĨ SỐ HỌC SINH'))) {
       s.report_title = s.report_title.replace('BÁO CÁO HỌC SINH SĨ SỐ HỌC SINH', 'BÁO CÁO SĨ SỐ HỌC SINH');
-      needsSave = true;
     }
     if (s && (s.developer_name === undefined || s.developer_name === 'Nguyễn Hùng')) {
       s.developer_name = 'Vũ Văn Hùng';
       s.developer_contact = 'SĐT: 0984246993';
-      needsSave = true;
     }
     if (s && (!s.developer_contact || s.developer_contact === 'hungthcsnongu@gmail.com')) {
       s.developer_contact = 'SĐT: 0984246993';
-      needsSave = true;
     }
     if (s && s.address && s.address.includes('Huyện Điện Biên Đông')) {
       s.address = s.address.replace(', Huyện Điện Biên Đông', '').replace('Huyện Điện Biên Đông, ', '').replace('Huyện Điện Biên Đông', '').trim();
-      needsSave = true;
     }
     if (s && !s.week1_start_date) {
       s.week1_start_date = DEFAULT_WEEK1_START_DATE;
-      needsSave = true;
     }
     if (s && s.enable_auto_reminder === undefined) {
       s.enable_auto_reminder = true;
       s.auto_reminder_time = '07:45';
       s.reminder_message_template = 'Lớp {class_name} chưa nộp báo cáo sĩ số ngày hôm nay ({date}). Thầy/Cô vui lòng cập nhật sớm để BGH tổng hợp toàn trường!';
-      needsSave = true;
     }
     if (s && s.friday_breakfast === undefined) {
       s.friday_breakfast = true;
@@ -889,27 +891,17 @@ export const StorageService = {
       s.allow_gvcn_report_friday = true;
       s.allow_gvcn_report_saturday = false;
       s.boarding_sheet_title = 'SỔ CHẤM ĂN HỌC SINH BÁN TRÚ';
-      needsSave = true;
     }
     if (s) {
       const mergedGrades = { ...DEFAULT_GRADE_NAMES, ...(s.grade_names || {}) };
       if (!s.grade_names || Object.keys(DEFAULT_GRADE_NAMES).some((k) => !s.grade_names?.[k])) {
         s.grade_names = mergedGrades;
-        needsSave = true;
       }
     }
 
     if (s) {
       s.footer_text = cleanFooterText(s.footer_text);
-      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(s));
-      if (needsSave && supabase && isSupabaseConnected()) {
-        try {
-          const cloudFooter = packExtSettingsIntoFooter(s.footer_text, s);
-          await supabase.from('school_settings').upsert({ ...s, footer_text: cloudFooter });
-        } catch (e) {
-          console.error(e);
-        }
-      }
+      safeSetItem(STORAGE_KEYS.SETTINGS, s);
     }
     const finalSettings = s as SchoolSettings;
     setCached(CACHE_KEY, finalSettings, 60000);
@@ -947,16 +939,6 @@ export const StorageService = {
           footer_text: cloudFooterWithExt,
         };
 
-        // Logo là dữ liệu bắt buộc lưu ở cột logo_url; không dùng fallback bỏ cột này.
-        if (logoChanged) {
-          const { error: logoError } = await supabase.from('school_settings').upsert({ id: updated.id, logo_url: updated.logo_url, updated_at: updated.updated_at });
-          if (logoError) throw new Error(`Không lưu được huy hiệu vào Supabase: ${logoError.message}`);
-          const { data: verified, error: verifyError } = await supabase.from('school_settings')
-            .select('logo_url').eq('id', updated.id).maybeSingle();
-          if (verifyError || verified?.logo_url !== updated.logo_url) {
-            throw new Error('Không xác nhận được huy hiệu đã lưu vào CSDL.');
-          }
-        } else {
         let curPayload: any = { ...cloudPayload };
         let committed = false;
         for (let attempt = 0; attempt < 8; attempt++) {
@@ -969,6 +951,9 @@ export const StorageService = {
             error.message?.match(/find the '?([a-zA-Z0-9_]+)'? column/i) ||
             error.message?.match(/column "?([a-zA-Z0-9_]+)"? does not exist/i);
           if (colMatch && colMatch[1] && colMatch[1] in curPayload && colMatch[1] !== 'id' && colMatch[1] !== 'footer_text') {
+            if (logoChanged && colMatch[1] === 'logo_url') {
+              throw new Error('CSDL thiếu cột logo_url để lưu huy hiệu nhà trường.');
+            }
             delete curPayload[colMatch[1]];
             continue;
           }
@@ -984,6 +969,7 @@ export const StorageService = {
             footer_text: cloudFooterWithExt,
             primary_color: updated.primary_color || '#1e40af',
             updated_at: updated.updated_at,
+            ...(logoChanged ? { logo_url: updated.logo_url } : {}),
           };
           const { error: fallbackErr } = await supabase.from('school_settings').upsert(curPayload);
           if (fallbackErr) throw new Error('Không lưu được cấu hình trên Supabase: ' + fallbackErr.message);
@@ -991,7 +977,6 @@ export const StorageService = {
           break;
         }
         if (!committed) throw new Error('Không xác nhận được cấu hình đã lưu trên Supabase.');
-        }
       } catch (e) {
         console.error('Supabase update settings error:', e);
         invalidateCache('school_settings');
@@ -1015,7 +1000,7 @@ export const StorageService = {
       }
     }
 
-    localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(updated));
+    safeSetItem(STORAGE_KEYS.SETTINGS, updated);
     invalidateCache('school_settings');
 
     if (updatedBy) {
@@ -3332,11 +3317,9 @@ export const StorageService = {
       .select('*').eq('report_id', report.id);
     if (valueError) throw new Error(`Không tải được chỉ tiêu Supabase: ${valueError.message}`);
     // Cache only after BOTH cloud reads succeed; never return stale local rows as authoritative.
-    const rawReports = localStorage.getItem(STORAGE_KEYS.REPORTS);
-    const existing: DailyReport[] = rawReports ? JSON.parse(rawReports) : [];
+    const existing = readCachedRows<DailyReport>(STORAGE_KEYS.REPORTS);
     safeSetItem(STORAGE_KEYS.REPORTS, existing.filter(r => r.id !== report.id && !(ids.includes(r.class_id) && String(r.report_date).split('T')[0] === date)).concat(report));
-    const rawValues = localStorage.getItem(STORAGE_KEYS.VALUES);
-    const oldValues: DailyReportValue[] = rawValues ? JSON.parse(rawValues) : [];
+    const oldValues = readCachedRows<DailyReportValue>(STORAGE_KEYS.VALUES);
     safeSetItem(STORAGE_KEYS.VALUES, oldValues.filter(v => v.report_id !== report.id).concat((values || []) as DailyReportValue[]));
     return { report, values: (values || []) as DailyReportValue[] };
   },
@@ -3413,8 +3396,7 @@ export const StorageService = {
     const targetClass = allClasses.find((c) => matchClassReport(classId, c)) || null;
     const canonicalClassId = targetClass?.id || classId;
 
-    const rawReports = localStorage.getItem(STORAGE_KEYS.REPORTS);
-    const reports: DailyReport[] = rawReports ? JSON.parse(rawReports) : [];
+    const reports = readCachedRows<DailyReport>(STORAGE_KEYS.REPORTS);
     const cleanDate = (d: any) => String(d || '').split('T')[0].trim();
     const cleanReportDate = cleanDate(reportDate);
 
@@ -3520,8 +3502,8 @@ export const StorageService = {
     // Cloud writes above succeeded. Local copies are non-authoritative caches only.
     report.id = effectiveReportId;
     // Merge with the latest cache, so simultaneous saves for other classes are retained.
-    const latestReports: DailyReport[] = JSON.parse(localStorage.getItem(STORAGE_KEYS.REPORTS) || '[]');
-    const latestValues: DailyReportValue[] = JSON.parse(localStorage.getItem(STORAGE_KEYS.VALUES) || '[]');
+    const latestReports = readCachedRows<DailyReport>(STORAGE_KEYS.REPORTS);
+    const latestValues = readCachedRows<DailyReportValue>(STORAGE_KEYS.VALUES);
     safeSetItem(STORAGE_KEYS.REPORTS, latestReports.filter(r =>
       r.id !== reportId && r.id !== effectiveReportId &&
       !(r.class_id === canonicalClassId && cleanDate(r.report_date) === cleanReportDate)

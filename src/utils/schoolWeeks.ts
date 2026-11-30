@@ -44,25 +44,38 @@ export function getDaysDifference(d1Str: string, d2Str: string): number {
   return Math.round((dt2.getTime() - dt1.getTime()) / (1000 * 60 * 60 * 24));
 }
 
+const vietnamDateFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+const vietnamTimeFormat = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+function parseClockMinutes(time?: string): number | undefined {
+  const match = /^(\d{2}):(\d{2})(?::[0-5]\d(?:\.\d+)?)?$/.exec(time?.trim() || '');
+  if (!match) return undefined;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return undefined;
+  return hours * 60 + minutes;
+}
+
 /**
  * Lấy ngày hôm nay dạng YYYY-MM-DD theo giờ địa phương (Việt Nam)
  */
 export function getTodayDateStr(): string {
-  try {
-    const vnStr = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Ho_Chi_Minh',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
-    if (vnStr && /^\d{4}-\d{2}-\d{2}$/.test(vnStr)) {
-      return vnStr;
-    }
-  } catch (e) {
-    // fallback
-  }
-  const d = new Date();
-  return formatDateYMD(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  const parts = vietnamDateFormat.formatToParts(new Date());
+  const year = parts.find(part => part.type === 'year')!.value;
+  const month = parts.find(part => part.type === 'month')!.value;
+  const day = parts.find(part => part.type === 'day')!.value;
+  return `${year}-${month}-${day}`;
 }
 
 /**
@@ -212,39 +225,22 @@ export function checkIsReportEarly(
     return { isEarly: false, timeStr: '--:--', minutesEarly: 0 };
   }
 
-  let hours = 0;
-  let minutes = 0;
-  let hasValidTime = false;
-
-  // 1. Nếu có trường reported_time đã lưu trước đó (HH:mm)
-  if (report.reported_time && report.reported_time.includes(':')) {
-    const [h, m] = report.reported_time.split(':').map(Number);
-    if (!isNaN(h) && !isNaN(m)) {
-      hours = h;
-      minutes = m;
-      hasValidTime = true;
+  let reportMin = parseClockMinutes(report.reported_time);
+  if (reportMin === undefined && report.created_at) {
+    const createdAt = new Date(report.created_at);
+    if (!Number.isNaN(createdAt.getTime())) {
+      reportMin = parseClockMinutes(vietnamTimeFormat.format(createdAt));
     }
   }
 
-  // 2. Nếu chưa có, phân tích từ created_at
-  if (!hasValidTime && report.created_at) {
-    const d = new Date(report.created_at);
-    if (!isNaN(d.getTime())) {
-      hours = d.getHours();
-      minutes = d.getMinutes();
-      hasValidTime = true;
-    }
-  }
-
-  if (!hasValidTime) {
+  if (reportMin === undefined) {
     return { isEarly: false, timeStr: '--:--', minutesEarly: 0 };
   }
 
+  const hours = Math.floor(reportMin / 60);
+  const minutes = reportMin % 60;
   const timeStr = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
-  const [deadH, deadM] = (deadlineStr || DEFAULT_EARLY_REPORT_DEADLINE).split(':').map(Number);
-  const deadlineMin = (deadH || 7) * 60 + (deadM || 30);
-  const reportMin = hours * 60 + minutes;
-
+  const deadlineMin = parseClockMinutes(deadlineStr) ?? parseClockMinutes(DEFAULT_EARLY_REPORT_DEADLINE)!;
   const isEarly = reportMin <= deadlineMin;
   const minutesEarly = isEarly ? deadlineMin - reportMin : 0;
 
