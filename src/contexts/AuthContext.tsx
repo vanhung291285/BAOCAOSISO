@@ -1,3 +1,4 @@
+import { getTeacherLoginSession, teacherGmailKey, teacherLoginEnabled, teacherSessionKey } from '../services/teacherLogin';
 import { chatRequest } from '../services/staffChat';
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { Profile } from '../types';
@@ -8,6 +9,7 @@ interface AuthContextType {
   loading: boolean;
   login: (email: string, password?: string) => Promise<boolean>;
   logout: () => void;
+  acceptTeacherSession: (profile: Profile) => void;
   switchUser: (userId: string, fallbackProfile?: Profile, password?: string) => Promise<void>;
   updateCurrentProfile: (data: Partial<Profile>) => Promise<void>;
   allUsers: Profile[];
@@ -51,6 +53,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setCurrentUser(match);
           return;
         }
+      } else if (teacherLoginEnabled) {
+        const verified = await getTeacherLoginSession().catch(() => null);
+        if (verified?.profile?.id === match.id) setCurrentUser(verified.profile);
+        else setCurrentUser(null);
+        return;
       } else if (sessionId && sessionStorage.getItem('sso_session_active') === 'true') {
         // Realtime updates may refresh the current teacher profile.
         setCurrentUser(match);
@@ -70,7 +77,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.removeItem('sso_saved_admin_password');
       localStorage.removeItem('sso_saved_admin_creds');
     } catch {}
-    reloadUsers().finally(() => {
+    const restore = async () => {
+      await reloadUsers();
+      if (teacherLoginEnabled && (sessionStorage.getItem(teacherSessionKey) || localStorage.getItem(teacherGmailKey))) {
+        const result = await getTeacherLoginSession().catch(() => null);
+        if (mounted && result?.profile) acceptTeacherSession(result.profile);
+      }
+    };
+    restore().finally(() => {
       if (mounted) setLoading(false);
     });
 
@@ -153,7 +167,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {}
   };
 
+  const acceptTeacherSession = (profile: Profile) => {
+    setCurrentUser(profile);
+    saveSession(profile);
+  };
+
   const logout = () => {
+    if (teacherLoginEnabled && currentUser?.role === 'GVCN') {
+      void chatRequest({action:'teacher-auth-logout'}).catch(() => {});
+      sessionStorage.removeItem(teacherSessionKey);
+    }
     pendingLogout.current=chatRequest({action:'logout',profileId:currentUser?.id},undefined,AbortSignal.timeout(3000)).catch(()=>{});
     setCurrentUser(null);
     try { localStorage.removeItem(CURRENT_USER_KEY); } catch {}
@@ -198,6 +221,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
+    if (teacherLoginEnabled && match.role === 'GVCN') {
+      const verified = await getTeacherLoginSession();
+      if (verified.profile?.id !== match.id) return;
+      acceptTeacherSession(verified.profile);
+      return;
+    }
     if(password)await chatRequest({action:'login',profileId:match.id,password});
     // Passwordless teacher sessions are created separately for the selected account.
     setCurrentUser(match);
@@ -223,6 +252,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loading,
         login,
         logout,
+        acceptTeacherSession,
         switchUser,
         updateCurrentProfile,
         allUsers,
