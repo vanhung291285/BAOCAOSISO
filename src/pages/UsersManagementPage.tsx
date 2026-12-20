@@ -1,3 +1,5 @@
+import { chatRequest } from '../services/staffChat';
+import { teacherLoginEnabled } from '../services/teacherLogin';
 import React, { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSchool } from '../contexts/SchoolContext';
@@ -39,6 +41,37 @@ export const UsersManagementPage: React.FC = () => {
   const [formActive, setFormActive] = useState<boolean>(true);
   const [formError, setFormError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+
+  const [credentialUser, setCredentialUser] = useState<Profile | null>(null);
+  const [credentialEmail, setCredentialEmail] = useState('');
+  const [temporaryPassword, setTemporaryPassword] = useState('');
+  const [credentialError, setCredentialError] = useState('');
+  const [savingCredential, setSavingCredential] = useState(false);
+
+  const openCredentials = (profile: Profile) => {
+    setCredentialUser(profile);
+    setCredentialEmail(profile.email.toLowerCase().endsWith('@gmail.com') ? profile.email : '');
+    setTemporaryPassword('');
+    setCredentialError('');
+  };
+
+  const saveCredential = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!credentialUser || savingCredential) return;
+    setCredentialError('');
+    setSavingCredential(true);
+    try {
+      const result = await chatRequest<{email:string;temporaryPassword:string}>({
+        action:'teacher-auth-provision', profileId:currentUser?.id, targetProfileId:credentialUser.id, email:credentialEmail,
+      });
+      setCredentialEmail(result.email);
+      setTemporaryPassword(result.temporaryPassword);
+    } catch (error) {
+      setCredentialError(error instanceof Error ? error.message : 'Không thể cấp mật khẩu.');
+    } finally {
+      setSavingCredential(false);
+    }
+  };
 
   const canManage = isAdmin || isBGH;
 
@@ -343,6 +376,10 @@ export const UsersManagementPage: React.FC = () => {
                         >
                           <Edit2 className="w-4 h-4" />
                         </button>
+                        {teacherLoginEnabled && isAdmin && u.role === 'GVCN' && u.active && u.assigned_class_id && (
+                          <button type="button" className="rounded-lg px-2 py-1 text-xs font-semibold text-blue-800 hover:bg-blue-50"
+                            onClick={() => openCredentials(u)}>Gmail / Đặt lại mật khẩu</button>
+                        )}
                         {canManage && u.id !== currentUser?.id && (
                           <button
                             type="button"
@@ -364,6 +401,36 @@ export const UsersManagementPage: React.FC = () => {
       </div>
 
       {/* Modal Edit / Create User */}
+      {credentialUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <section role="dialog" aria-modal="true" aria-labelledby="teacher-credentials-title" className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+            <h2 id="teacher-credentials-title" className="text-lg font-bold">Tài khoản GVCN · {credentialUser.full_name}</h2>
+            <form className="mt-3 space-y-3" onSubmit={saveCredential}>
+              <label className="block text-sm font-semibold" htmlFor="teacher-credential-email">Gmail đã xác nhận</label>
+              <input id="teacher-credential-email" className="w-full rounded-lg border p-2" type="email" required
+                pattern="[^@ ]+@gmail\.com" value={credentialEmail} disabled={savingCredential || !!temporaryPassword}
+                onChange={e => setCredentialEmail(e.target.value)} />
+              {credentialError && <p role="alert" className="text-sm text-red-700">{credentialError}</p>}
+              {temporaryPassword ? (
+                <div className="rounded-lg bg-emerald-50 p-3">
+                  <p className="text-sm">Mật khẩu tạm chỉ hiển thị tại đây. Gửi riêng cho giáo viên.</p>
+                  <output className="block break-all font-mono" aria-label="Mật khẩu tạm">{temporaryPassword}</output>
+                </div>
+              ) : (
+                <>
+                  <p className="text-sm text-slate-600">Cấp mật khẩu tạm mới sẽ buộc giáo viên đổi mật khẩu lần tới.</p>
+                  <button type="submit" disabled={savingCredential} className="rounded-lg bg-blue-700 px-3 py-2 text-white">
+                    {savingCredential ? 'Đang cấp…' : 'Cấp hoặc đặt lại mật khẩu'}
+                  </button>
+                </>
+              )}
+              <button type="button" disabled={savingCredential} className="ml-2 rounded-lg border px-3 py-2"
+                onClick={() => {setTemporaryPassword(''); setCredentialUser(null);}}>Đóng</button>
+            </form>
+          </section>
+        </div>
+      )}
+
       {(isCreating || editingUser) && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-150">

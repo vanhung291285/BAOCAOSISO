@@ -1,3 +1,5 @@
+import { chatRequest } from '../services/staffChat';
+import { rememberTeacherLogin, teacherGmailKey, teacherLoginEnabled, type TeacherLoginResult } from '../services/teacherLogin';
 import { SchoolNews } from '../components/SchoolNews';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useAuth } from '../contexts/AuthContext';
@@ -33,7 +35,7 @@ interface LoginPageProps {
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
-  const { currentUser, login, allUsers, reloadUsers, switchUser } = useAuth();
+  const { currentUser, login, allUsers, reloadUsers, switchUser, acceptTeacherSession } = useAuth();
   const {
     settings,
     classes,
@@ -57,6 +59,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   // Admin Login State
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [teacherEmail, setTeacherEmail] = useState(() => localStorage.getItem(teacherGmailKey) ?? '');
+  const [teacherPassword, setTeacherPassword] = useState('');
+  const [teacherNewPassword, setTeacherNewPassword] = useState('');
+  const [teacherConfirmPassword, setTeacherConfirmPassword] = useState('');
+  const [teacherMustChange, setTeacherMustChange] = useState(false);
+  const [rememberTeacher, setRememberTeacher] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   // General Status State
@@ -301,6 +309,33 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
           return;
         }
 
+        if (teacherLoginEnabled) {
+          if (teacherMustChange) {
+            if (teacherNewPassword !== teacherConfirmPassword) {
+              setError('Hai lần nhập mật khẩu mới chưa khớp.');
+              return;
+            }
+            await chatRequest({action:'teacher-auth-change-password', currentPassword:teacherPassword, password:teacherNewPassword});
+          }
+          const result = await chatRequest<TeacherLoginResult>({
+            action:'teacher-auth-login', classId:selectedClassId, email:teacherEmail, remember:rememberTeacher,
+            password:teacherMustChange ? teacherNewPassword : teacherPassword,
+          });
+          if (result.mustChangePassword) {
+            setTeacherMustChange(true);
+            return;
+          }
+          if (!result.profile) throw new Error('Không xác nhận được phiên GVCN.');
+          rememberTeacherLogin(teacherEmail.trim().toLowerCase(), rememberTeacher);
+          setTeacherPassword('');
+          setTeacherNewPassword('');
+          setTeacherConfirmPassword('');
+          setTeacherMustChange(false);
+          acceptTeacherSession(result.profile);
+          onLoginSuccess('/attendance');
+          return;
+        }
+
         // Tìm hoặc khởi tạo hồ sơ GVCN nếu chưa tồn tại
         let teacher = findMatchedTeacher(currentClass);
         if (!teacher) {
@@ -370,6 +405,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Đã xảy ra lỗi khi đăng nhập. Vui lòng thử lại.');
+    } finally {
       setIsSubmitting(false);
     }
   };
@@ -591,6 +627,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                           aria-label="Lớp phụ trách"
                           value={selectedClassId}
                           onChange={(e) => handleClassChange(e.target.value)}
+                          disabled={teacherLoginEnabled && teacherMustChange}
                           required
                           className="w-full bg-transparent text-xs sm:text-[13.5px] font-semibold text-slate-800 focus:outline-hidden cursor-pointer appearance-none pr-6"
                         >
@@ -714,10 +751,34 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   )}
                 </div>
 
+                {teacherLoginEnabled && activeTab === 'GVCN' && (
+                  <div className="space-y-2">
+                    <label className="block text-xs font-semibold" htmlFor="teacher-email">Gmail</label>
+                    <input id="teacher-email" className="w-full rounded-xl border px-3 py-2" type="email"
+                      autoComplete="username" required readOnly={teacherMustChange} value={teacherEmail}
+                      onChange={e => setTeacherEmail(e.target.value)} />
+                    <label className="block text-xs font-semibold" htmlFor="teacher-password">Mật khẩu</label>
+                    <input id="teacher-password" className="w-full rounded-xl border px-3 py-2" type="password"
+                      autoComplete="current-password" minLength={12} required value={teacherPassword}
+                      onChange={e => setTeacherPassword(e.target.value)} />
+                    {teacherMustChange && (
+                      <div className="space-y-2 rounded-xl bg-amber-50 p-3">
+                        <p className="text-sm font-semibold">Đặt mật khẩu mới trước khi vào báo cáo</p>
+                        <input className="w-full rounded-lg border px-3 py-2" type="password" autoComplete="new-password"
+                          aria-label="Mật khẩu mới" minLength={12} required value={teacherNewPassword}
+                          onChange={e => setTeacherNewPassword(e.target.value)} />
+                        <input className="w-full rounded-lg border px-3 py-2" type="password" autoComplete="new-password"
+                          aria-label="Nhập lại mật khẩu mới" minLength={12} required value={teacherConfirmPassword}
+                          onChange={e => setTeacherConfirmPassword(e.target.value)} />
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Row: Ghi nhớ đăng nhập & Quên mật khẩu? */}
                 <div className="login-preferences flex items-center justify-between text-xs pt-0.5">
                   <label className="flex items-center gap-1.5 cursor-pointer select-none">
-                    <input type="checkbox" checked={rememberLogin} onChange={e => setRememberLogin(e.target.checked)} className="h-4 w-4 accent-teal-700" />
+                    <input type="checkbox" checked={teacherLoginEnabled && activeTab === 'GVCN' ? rememberTeacher : rememberLogin} onChange={e => teacherLoginEnabled && activeTab === 'GVCN' ? setRememberTeacher(e.target.checked) : setRememberLogin(e.target.checked)} className="h-4 w-4 accent-teal-700" />
                     <span className="text-slate-600 font-medium text-[11px] sm:text-xs">
                       Ghi nhớ đăng nhập
                     </span>
