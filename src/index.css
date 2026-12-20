@@ -497,3 +497,10 @@
     box-sizing: border-box;
   }
 }
+
+/* Keep the login banner compact without cropping the artwork. */
+.siso-login-header .siso-login-banner {
+  width: min(100%, calc(180px * 1600 / 330));
+  height: auto;
+  margin-inline: auto;
+}
