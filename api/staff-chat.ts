@@ -1,3 +1,4 @@
+import { currentTeacherLogin, handleTeacherLogin, provisionTeacherLogin, teacherLoginEnabled } from '../server/chat/teacherLogin.js';
 import {RECALLED_MESSAGE,RECALLED_LABEL,publicChatMessage} from '../src/services/chatMessageState.js';
 import {chatTopics,notifyChatChange} from '../server/chat/realtime.js';
 import {teacherToken,verifyTeacherToken} from '../server/chat/teacherSession.js';
@@ -22,12 +23,27 @@ export default async function handler(req:any,res:any) {
   const ip=String(req.headers['x-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0];
   const allowed=check(await db.rpc('staff_chat_allow_request',{p_key:createHash('sha256').update(`${body.action==='login'?'login':'api'}:${ip}`).digest('hex'),p_limit:body.action==='login'?60:3000,p_window:60}));
   if(!allowed)return res.status(429).json({error:'Thao tác quá nhanh. Vui lòng đợi một phút.'});
+  if(['teacher-auth-login','teacher-auth-session','teacher-auth-change-password','teacher-auth-logout'].includes(body.action)){
+   if(['teacher-auth-login','teacher-auth-change-password'].includes(body.action)){
+    const rate=check(await db.rpc('staff_chat_allow_request',{p_key:createHash('sha256').update('teacher-auth:'+ip).digest('hex'),p_limit:15,p_window:60}));
+    if(!rate)return res.status(429).json({error:'Vui lòng đợi một phút trước khi thử lại.'});
+   }
+   const result=await handleTeacherLogin(db,body,req.headers,secure);
+   if(result.cookie)res.setHeader('Set-Cookie',result.cookie);
+   return res.status(result.status||200).json(result.data);
+  }
   if(body.action==='status'){
    const ready=check(await db.from('staff_chat_accounts').select('id').eq('is_admin',true).eq('enabled',true).limit(1));
    return res.status(200).json({ready:ready.length>0});
   }
   if(body.action==='teacher-session'){
    if(typeof body.profileId!=='string'||!body.profileId||body.profileId.length>128||typeof body.classId!=='string'||!body.classId||body.classId.length>128)return res.status(400).json({error:'Chưa xác định được lớp và GVCN.'});
+   if(teacherLoginEnabled()){
+    const login=await currentTeacherLogin(db,req.headers).catch(()=>null);
+    if(!login||login.account.must_change_password||login.profile.id!==body.profileId||login.profile.assigned_class_id!==body.classId){
+     return res.status(403).json({error:'Vui lòng đăng nhập đúng tài khoản GVCN và hoàn tất đổi mật khẩu.'});
+    }
+   }
    const {profile,cls}=await getTeacherIdentity(db,body.profileId,body.classId);
    const account=await ensureTeacherAccount(db,profile);
    res.setHeader('Set-Cookie',sessionCookie(teacherToken({accountId:account.id,profileId:profile.id,classId:cls.id},key),3600,secure,profile.id));
@@ -52,6 +68,12 @@ export default async function handler(req:any,res:any) {
   if(token.startsWith('gvcn.')){
    const teacher=verifyTeacherToken(token,key);
    if(!teacher)return res.status(401).json({error:'Phiên GVCN hết hạn. Đang kết nối lại.'});
+   if(teacherLoginEnabled()){
+    const login=await currentTeacherLogin(db,req.headers).catch(()=>null);
+    if(!login||login.account.must_change_password||login.profile.id!==teacher.profileId||login.profile.assigned_class_id!==teacher.classId){
+     return res.status(401).json({error:'Phiên GVCN đã hết hạn. Vui lòng đăng nhập lại.'});
+    }
+   }
    await getTeacherIdentity(db,teacher.profileId,teacher.classId);
    account=check(await db.from('staff_chat_accounts').select('*').eq('id',teacher.accountId).eq('enabled',true).maybeSingle());
    if(!account||account.is_admin||account.role_label!=='GVCN'||account.profile_id!==teacher.profileId)return res.status(403).json({error:'Tài khoản GVCN không được cấp quyền này.'});
@@ -114,6 +136,13 @@ export default async function handler(req:any,res:any) {
    q=body.thread==='school'?q.is('recipient_id',null):q.or(`and(sender_id.eq.${account.id},recipient_id.eq.${body.thread}),and(sender_id.eq.${body.thread},recipient_id.eq.${account.id})`);
    const messages=check(await q.order('created_at',{ascending:false}).order('id',{ascending:false}).limit(100));
    return res.status(200).json({messages:messages.reverse().map(publicChatMessage)});
+  }
+  if(body.action==='teacher-auth-provision'){
+   if(!account.is_admin||account.role_label!=='ADMIN')return res.status(403).json({error:'Chỉ quản trị viên được cấp lại mật khẩu GVCN.'});
+   try{return res.status(200).json(await provisionTeacherLogin(db,body.targetProfileId,body.email));}
+   catch(error:any){
+    return res.status(error?.status||409).json({error:error?.status?error.message:'Không thể cấp tài khoản. Kiểm tra Gmail có bị trùng và thử lại.'});
+   }
   }
   if(body.action==='accounts'){
    if(!account.is_admin)return res.status(403).json({error:'Chỉ quản trị chat được quản lý tài khoản.'});
