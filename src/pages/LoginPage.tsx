@@ -123,6 +123,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [ssoNotice, setSsoNotice] = useState<string | null>(null);
   const [openSchoolLinkGroup, setOpenSchoolLinkGroup] = useState<string | null>(null);
 
+  // Keep the open footer menu available while scrolling to links below the fold.
+  // Clicking outside the directory, switching groups or pressing Escape closes it.
+  useEffect(() => {
+    if (!openSchoolLinkGroup) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Element && !event.target.closest('nav[aria-labelledby="school-links-title"]')) {
+        setOpenSchoolLinkGroup(null);
+      }
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, [openSchoolLinkGroup]);
+
   // School Year Config Modal State (ADMIN)
   const [showYearModal, setShowYearModal] = useState(false);
   const [isAdminUnlocked, setIsAdminUnlocked] = useState(false);
@@ -922,9 +935,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                     className="relative min-w-0"
                     onPointerEnter={(event) => {
                       if (event.pointerType === 'mouse') setOpenSchoolLinkGroup(id);
-                    }}
-                    onPointerLeave={(event) => {
-                      if (event.pointerType === 'mouse') setOpenSchoolLinkGroup(current => current === id ? null : current);
                     }}
                     onBlur={(event) => {
                       if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
