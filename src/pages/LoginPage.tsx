@@ -456,14 +456,41 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   return (
     <div className="siso-login relative flex w-full flex-col justify-between font-sans">
       <header className="siso-login-header relative z-20 w-full">
-        <img
-          src="/login-attendance-banner.webp"
-          alt="Điểm danh học sinh"
-          width="1600"
-          height="330"
-          fetchPriority="high"
-          className="siso-login-banner"
-        />
+        <div className="grid overflow-hidden rounded-t-[14px] border border-b-0 border-[#c6dfe8] bg-gradient-to-br from-white via-[#edf7fb] to-[#d7edf4] shadow-[0_5px_18px_#174b7014] min-[901px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:rounded-t-[20px]">
+          <div className="relative z-10 flex flex-col justify-center gap-4 px-5 py-5 min-[901px]:px-7 lg:px-9 lg:py-7">
+            <div className="flex items-center gap-3">
+              <img
+                src={settings?.logo_url || '/school-xa-dung-logo.webp'}
+                alt="Logo trường"
+                width={68}
+                height={68}
+                className="size-12 shrink-0 object-contain lg:size-[68px]"
+              />
+              <p className="text-[11px] font-extrabold uppercase leading-snug tracking-[0.055em] text-[#19476a] lg:text-sm">
+                Trường PTDTBT THCS Xa Dung
+              </p>
+            </div>
+            <div>
+              <h1 className="text-[clamp(1.7rem,2.65vw,2.65rem)] font-extrabold uppercase leading-[1.12] tracking-[-0.025em] text-[#153e60]">
+                Điểm danh học sinh
+              </h1>
+              <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-[#b8dde0] bg-white/80 px-3 py-1 text-xs font-semibold tracking-wide text-[#087f83] sm:text-sm">
+                <span className="size-2 rounded-full bg-[#087f83]" aria-hidden="true" />
+                diemdanh.db.edu.vn
+              </div>
+            </div>
+          </div>
+          <div className="relative min-w-0 min-[901px]:-ml-8 min-[901px]:min-h-[255px] lg:min-h-[278px]">
+            <img
+              src="/school-team-banner.jpg"
+              alt="Ảnh tập thể cán bộ, giáo viên nhà trường"
+              width="2048"
+              height="945"
+              fetchPriority="high"
+              className="block h-auto w-full object-contain [mask-image:linear-gradient(to_bottom,transparent_0%,#000_12%)] min-[901px]:absolute min-[901px]:inset-0 min-[901px]:h-full min-[901px]:object-cover min-[901px]:object-[50%_54%] min-[901px]:[mask-image:linear-gradient(to_right,transparent_0%,#000_13%)]"
+            />
+          </div>
+        </div>
         <div className="siso-login-quote">
           <div className="siso-login-quote-track">
             <p className="siso-login-quote-text">
