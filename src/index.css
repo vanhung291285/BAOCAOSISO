@@ -500,3 +500,31 @@
     box-sizing: border-box;
   }
 }
+
+/* Restore the scrolling school motto within the aligned banner. */
+@media screen {
+  .siso-login-quote-track {
+    overflow: hidden;
+  }
+  .siso-login-quote-text {
+    width: max-content;
+    white-space: nowrap;
+    text-wrap: nowrap;
+    animation: siso-login-quote-scroll 18s linear -5s infinite;
+  }
+  @keyframes siso-login-quote-scroll {
+    from { margin-left: 100%; transform: translateX(0); }
+    to { margin-left: 0; transform: translateX(-100%); }
+  }
+  @media (max-width: 639px) {
+    .siso-login-quote-text { animation-duration: 12s; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .siso-login-quote-text {
+      width: auto;
+      white-space: normal;
+      text-wrap: balance;
+      animation: none !important;
+    }
+  }
+}
