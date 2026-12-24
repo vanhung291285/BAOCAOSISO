@@ -354,46 +354,47 @@
     background: linear-gradient(180deg, #e3f3fc, #f3f8fc 420px);
     color: #20354b;
   }
-  .siso-login-header::after, .siso-login-footer::before {
+  .siso-login-footer::before {
     content: '';
     display: block;
     height: 2px;
     border-radius: 999px;
     background: var(--login-divider);
   }
-  .siso-login-header::after { margin-top: 12px; }
+  .siso-login-header {
+    max-width: 1280px;
+    padding: calc(12px + env(safe-area-inset-top)) 24px 0;
+  }
+  .siso-login-banner {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 20px 20px 0 0;
+    box-shadow: 0 5px 18px #174b7014;
+  }
   .siso-login-quote {
     display: flex;
     align-items: center;
-    min-height: 44px;
-    margin-top: 10px;
-    padding-inline: 12px;
-    border-radius: 12px;
-    border: 1px solid #cee4ed;
-    background: #e9f5fa;
+    justify-content: center;
+    min-height: 40px;
+    padding: 8px 14px;
+    border: 1px solid #c6dfe8;
+    border-top: none;
+    border-radius: 0 0 20px 20px;
+    background: linear-gradient(110deg, #fff, #e9f5fa, #fff);
     color: #225674;
+    box-shadow: 0 5px 18px #174b7014;
   }
-  .siso-login-quote-track { flex: 1; min-width: 0; overflow: hidden; }
+  .siso-login-quote-track { flex: 1; min-width: 0; }
   .siso-login-quote-text {
-    width: max-content;
-    white-space: nowrap;
-    font-size: clamp(.8125rem, 1.5vw, .9375rem);
+    margin: 0;
+    font-size: clamp(.75rem, 1.25vw, .9375rem);
     font-weight: 650;
+    line-height: 1.4;
     text-align: center;
-    animation: siso-login-quote-move 18s linear -5s infinite;
-  }
-  @keyframes siso-login-quote-move {
-    from { margin-left: 100%; }
-    to { margin-left: 0; transform: translateX(-100%); }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .siso-login-quote-text {
-      animation-duration: 18s !important;
-    }
+    text-wrap: balance;
   }
   .siso-login-footer::before { max-width: 1132px; margin: 0 auto 12px; }
-  .siso-login-header { max-width: 1384px; padding: calc(12px + env(safe-area-inset-top)) 24px 0; }
-  .siso-login-banner { display: block; width: 100%; height: auto; border-radius: 18px; box-shadow: 0 6px 24px #174b701c; }
   .siso-login-main { width: min(100%, 1280px); min-height: 0; padding: 24px 24px 20px; align-items: flex-start; }
   .siso-login-stage { grid-template-columns: clamp(340px, 32vw, 410px) minmax(0, 1fr); gap: 24px 28px; align-items: stretch; }
   .siso-login-panel, .siso-login-card { display: grid; }
@@ -452,14 +453,16 @@
   .login-school-links svg { color: #087f83; }
   .siso-login-footer { color: #74869a; padding: 16px 24px; font-size: 11px; }
   @media (max-width: 900px) {
+    .siso-login-header { max-width: 528px; }
     .siso-login-stage { grid-template-columns: minmax(0,1fr); max-width: 480px; margin-inline: auto; gap: 20px; }
     .siso-login-panel { grid-row: 1; }
     .login-school-links > div { grid-template-columns: minmax(0,1fr); gap: 8px; }
     .login-school-links a { grid-column: auto; }
   }
   @media (max-width: 639px) {
-    .siso-login-header { padding: calc(8px + env(safe-area-inset-top)) 12px 0; }
-    .siso-login-banner { border-radius: 12px; }
+    .siso-login-header { max-width: 504px; padding: calc(8px + env(safe-area-inset-top)) 12px 0; }
+    .siso-login-banner { border-radius: 14px 14px 0 0; }
+    .siso-login-quote { min-height: 34px; padding: 6px 10px; border-radius: 0 0 14px 14px; }
     .siso-login-main { padding: 12px 12px 16px; }
     .siso-login-card-inner { padding: 20px 16px; }
     .login-news { padding: 16px; }
@@ -496,11 +499,4 @@
     padding-block: 0;
     box-sizing: border-box;
   }
-}
-
-/* Keep the login banner compact without cropping the artwork. */
-.siso-login-header .siso-login-banner {
-  width: min(100%, calc(180px * 1600 / 330));
-  height: auto;
-  margin-inline: auto;
 }
