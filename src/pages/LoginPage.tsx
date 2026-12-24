@@ -122,9 +122,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [ssoNotice, setSsoNotice] = useState<string | null>(null);
   const [openSchoolLinkGroup, setOpenSchoolLinkGroup] = useState<string | null>(null);
+  const [showMobileSchoolLinks, setShowMobileSchoolLinks] = useState(false);
 
-  // Keep the open footer menu available while scrolling to links below the fold.
-  // Clicking outside the directory, switching groups or pressing Escape closes it.
+  // Close the header dropdown on outside click; keep keyboard and touch access.
   useEffect(() => {
     if (!openSchoolLinkGroup) return;
     const closeOutside = (event: PointerEvent) => {
@@ -526,7 +526,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
   return (
     <div className="siso-login relative flex w-full flex-col justify-between font-sans">
-      <header className="siso-login-header relative z-20 w-full">
+      <header className="siso-login-header relative z-30 flex w-full flex-col">
         <div className="grid overflow-hidden rounded-t-[14px] border border-b-0 border-[#c6dfe8] bg-gradient-to-br from-white via-[#edf7fb] to-[#d7edf4] shadow-[0_5px_18px_#174b7014] min-[901px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:rounded-t-[20px]">
           <div className="relative z-10 flex flex-col justify-center gap-4 px-5 py-5 min-[901px]:px-7 lg:px-9 lg:py-7">
             <div className="flex items-center gap-3">
@@ -569,6 +569,103 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             </p>
           </div>
         </div>
+          <nav className="relative z-40 order-first mb-2.5 w-full" aria-labelledby="school-links-title">
+            <h2 id="school-links-title" className="sr-only">
+              Liên kết nhà trường
+            </h2>
+            <button
+              type="button"
+              aria-expanded={showMobileSchoolLinks}
+              aria-controls="school-link-groups"
+              onClick={() => {
+                setShowMobileSchoolLinks(current => !current);
+                setOpenSchoolLinkGroup(null);
+              }}
+              className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-[#c6dfe8] bg-white px-3 py-2 text-sm font-bold text-[#08757b] shadow-sm min-[901px]:hidden"
+            >
+              <Globe className="size-[18px] shrink-0" aria-hidden="true" />
+              <span className="flex-1 text-left">Liên kết nhà trường</span>
+              <ChevronDown className={`size-4 transition-transform ${showMobileSchoolLinks ? 'rotate-180' : ''}`} aria-hidden="true" />
+            </button>
+            <div
+              id="school-link-groups"
+              className={`${showMobileSchoolLinks ? 'grid' : 'hidden'} mt-2 grid-cols-1 items-stretch gap-1.5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 min-[901px]:mt-0 min-[901px]:grid`}
+            >
+              {[
+                ...SCHOOL_DIRECTORY_GROUPS,
+                {
+                  id: 'utilities', label: 'Tiện ích nhà trường', Icon: Globe,
+                  theme: 'border-t-[#087f83] bg-[#e6f5f8] text-[#08757b] hover:bg-[#d9eff3]',
+                  links: [
+                    { label: 'Trang thông tin điện tử', href: settings?.website || 'https://thcsxadung.db.edu.vn/' },
+                    { label: 'Tra cứu kết quả học tập', href: settings?.student_results_url || 'https://kqht.db.edu.vn/' },
+                    { label: 'Đăng ký học sinh ở lại cuối tuần', href: 'https://dangky.db.edu.vn/' },
+                  ],
+                },
+              ].map(({ id, label, Icon, theme, links }) => {
+                const isOpen = openSchoolLinkGroup === id;
+                const panelId = `school-link-panel-${id}`;
+                const alignRight = ['thcs', 'mn', 'utilities'].includes(id);
+                return (
+                  <div
+                    key={id}
+                    className="relative min-w-0"
+                    onPointerEnter={(event) => {
+                      if (event.pointerType === 'mouse') setOpenSchoolLinkGroup(id);
+                    }}
+                    onPointerLeave={(event) => {
+                      if (event.pointerType === 'mouse' && !event.currentTarget.contains(document.activeElement)) {
+                        setOpenSchoolLinkGroup(current => current === id ? null : current);
+                      }
+                    }}
+                    onBlur={(event) => {
+                      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                        setOpenSchoolLinkGroup(current => current === id ? null : current);
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape' && isOpen) {
+                        event.preventDefault();
+                        setOpenSchoolLinkGroup(null);
+                        event.currentTarget.querySelector('button')?.focus();
+                      }
+                    }}
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      aria-controls={panelId}
+                      onClick={() => setOpenSchoolLinkGroup(current => current === id ? null : id)}
+                      className={`flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-[10px] border border-[#cddde7] border-t-[3px] px-2.5 py-2 text-center text-[12.5px] font-bold leading-snug transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 ${theme}`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span className="flex-1">{label}</span>
+                      <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+                    </button>
+                    <ul
+                      id={panelId}
+                      hidden={!isOpen}
+                      className={`relative overflow-hidden rounded-b-xl border border-[#d9e4ec] bg-white text-[#34536d] shadow-[0_8px_24px_#17385126] min-[901px]:absolute min-[901px]:top-full min-[901px]:z-50 min-[901px]:max-h-[min(65vh,360px)] min-[901px]:w-[288px] min-[901px]:overflow-y-auto min-[901px]:rounded-xl ${alignRight ? 'min-[901px]:right-0' : 'min-[901px]:left-0'}`}
+                    >
+                      {links.map(({ label: linkLabel, href }) => (
+                        <li key={href} className="border-b border-[#e9f0f4] last:border-b-0">
+                          <a
+                            href={href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex min-h-11 items-center gap-2 px-3 py-2.5 text-xs font-medium leading-snug transition-colors hover:bg-[#edf7fa] hover:text-[#08757b] focus-visible:bg-[#edf7fa]"
+                          >
+                            <span className="flex-1">{linkLabel}</span>
+                            <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#087f83]" aria-hidden="true" />
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
+            </div>
+          </nav>
       </header>
 
       <main className="siso-login-main relative z-20 flex-1">
@@ -910,80 +1007,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
           </div>
           </div>
           <SchoolNews />
-          <nav className="col-span-full border-t border-[#c9e3f1] pt-5" aria-labelledby="school-links-title">
-            <h2 id="school-links-title" className="mb-3 text-left text-xs font-semibold text-[#62778c]">
-              Liên kết nhà trường
-            </h2>
-            <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-2 min-[901px]:grid-cols-3 xl:grid-cols-6">
-              {[
-                ...SCHOOL_DIRECTORY_GROUPS,
-                {
-                  id: 'utilities', label: 'Tiện ích nhà trường', Icon: Globe,
-                  theme: 'border-t-[#087f83] bg-[#e6f5f8] text-[#08757b] hover:bg-[#d9eff3]',
-                  links: [
-                    { label: 'Trang thông tin điện tử', href: settings?.website || 'https://thcsxadung.db.edu.vn/' },
-                    { label: 'Tra cứu kết quả học tập', href: settings?.student_results_url || 'https://kqht.db.edu.vn/' },
-                    { label: 'Đăng ký học sinh ở lại cuối tuần', href: 'https://dangky.db.edu.vn/' },
-                  ],
-                },
-              ].map(({ id, label, Icon, theme, links }) => {
-                const isOpen = openSchoolLinkGroup === id;
-                const panelId = `school-link-panel-${id}`;
-                return (
-                  <div
-                    key={id}
-                    className="relative min-w-0"
-                    onPointerEnter={(event) => {
-                      if (event.pointerType === 'mouse') setOpenSchoolLinkGroup(id);
-                    }}
-                    onBlur={(event) => {
-                      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                        setOpenSchoolLinkGroup(current => current === id ? null : current);
-                      }
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Escape' && isOpen) {
-                        event.preventDefault();
-                        setOpenSchoolLinkGroup(null);
-                        event.currentTarget.querySelector('button')?.focus();
-                      }
-                    }}
-                  >
-                    <button
-                      type="button"
-                      aria-expanded={isOpen}
-                      aria-controls={panelId}
-                      onClick={() => setOpenSchoolLinkGroup(current => current === id ? null : id)}
-                      className={`flex min-h-[74px] w-full items-center justify-center gap-2 rounded-xl border border-[#cddde7] border-t-[3px] px-3 py-3 text-center text-[13px] font-bold leading-snug transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 ${theme}`}
-                    >
-                      <Icon className="h-[19px] w-[19px] shrink-0" aria-hidden="true" />
-                      <span className="flex-1">{label}</span>
-                      <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
-                    </button>
-                    <ul
-                      id={panelId}
-                      hidden={!isOpen}
-                      className="overflow-hidden rounded-b-xl border border-t-0 border-[#d9e4ec] bg-white text-[#34536d] shadow-[0_6px_18px_#17385112] motion-safe:animate-[siso-banner-rise_.18s_ease-out_both]"
-                    >
-                      {links.map(({ label: linkLabel, href }) => (
-                        <li key={href} className="border-b border-[#e9f0f4] last:border-b-0">
-                          <a
-                            href={href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex min-h-11 items-center gap-2 px-3 py-2.5 text-xs font-medium leading-snug transition-colors hover:bg-[#edf7fa] hover:text-[#08757b] focus-visible:bg-[#edf7fa]"
-                          >
-                            <span className="flex-1">{linkLabel}</span>
-                            <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#087f83]" aria-hidden="true" />
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                );
-              })}
-            </div>
-          </nav>
+
         </div>
       </main>
 
