@@ -22,11 +22,68 @@ import {
   Globe,
   GraduationCap,
   ExternalLink,
+  FileText,
+  Landmark,
+  BookOpen,
+  Sprout,
   UserCheck,
 } from 'lucide-react';
 import { SchoolYear, ClassItem, Profile } from '../types';
 import { resolveTeacherName, DEFAULT_CLASS_TEACHER_MAP } from '../utils/exportAttendanceStandardExcel';
 import { invalidateCache, StorageService, subscribeRealtime } from '../services/storage';
+
+// Directory links follow the official school portal footer.
+const SCHOOL_DIRECTORY_GROUPS = [
+  {
+    id: 'sgd', label: 'Sở GD&ĐT', Icon: FileText,
+    theme: 'border-t-[#7450a0] bg-[#f0ebf8] text-[#55347c] hover:bg-[#e8dff4]',
+    links: [
+      { label: 'Sở Giáo dục và Đào tạo tỉnh Điện Biên', href: 'https://dienbien.edu.vn/' },
+    ],
+  },
+  {
+    id: 'ubnd', label: 'UBND xã', Icon: Landmark,
+    theme: 'border-t-[#245c91] bg-[#e7eff9] text-[#174f83] hover:bg-[#dce8f7]',
+    links: [
+      { label: 'UBND xã Xa Dung', href: 'https://xadung.dienbien.gov.vn/' },
+      { label: 'UBND xã Pu Nhi', href: 'https://punhi.dienbien.gov.vn/' },
+      { label: 'UBND xã Na Son', href: 'https://nason.dienbien.gov.vn/' },
+      { label: 'UBND xã Tìa Dình', href: 'https://tiadinh.dienbien.gov.vn/' },
+      { label: 'UBND xã Mường Luân', href: 'https://muongluan.dienbien.gov.vn/' },
+    ],
+  },
+  {
+    id: 'thcs', label: 'Các trường THCS', Icon: GraduationCap,
+    theme: 'border-t-[#137f72] bg-[#e2f3f0] text-[#10685f] hover:bg-[#d1ece7]',
+    links: [
+      { label: 'Trường PTDTBT THCS Xa Dung', href: 'https://thcsxadung.db.edu.vn/' },
+      { label: 'Trường PTDTBT THCS Pu Nhi', href: 'https://thcspunhi.db.edu.vn' },
+      { label: 'Trường PTDTBT THCS Tìa Dình', href: 'https://thcstiadinh.db.edu.vn' },
+      { label: 'Trường PTDTBT THCS Phình Giàng', href: 'https://thcsphinhgiang.db.edu.vn' },
+      { label: 'Trường PTDTBT TH và THCS Tân Lập', href: 'https://tanlap.db.edu.vn' },
+    ],
+  },
+  {
+    id: 'th', label: 'Các trường tiểu học', Icon: BookOpen,
+    theme: 'border-t-[#a66b18] bg-[#fff2d9] text-[#82500f] hover:bg-[#ffebc3]',
+    links: [
+      { label: 'Trường Tiểu học Pu Nhi', href: 'https://thpunhi.db.edu.vn' },
+      { label: 'Trường Tiểu học Phình Giàng', href: 'https://thphinhgiang.db.edu.vn' },
+      { label: 'Trường Tiểu học Tìa Dình', href: 'https://thtiadinh.db.edu.vn' },
+    ],
+  },
+  {
+    id: 'mn', label: 'Các trường mầm non', Icon: Sprout,
+    theme: 'border-t-[#b65176] bg-[#fbeaf0] text-[#963859] hover:bg-[#f7dce7]',
+    links: [
+      { label: 'Trường MN Na Son, xã Na Son', href: 'https://mnnason.db.edu.vn' },
+      { label: 'Trường MN Pu Nhi, xã Pu Nhi', href: 'https://mnpunhi.db.edu.vn/' },
+      { label: 'Trường MN Phình Giàng, xã Phình Giàng', href: 'https://mnphinhgiang.db.edu.vn/' },
+      { label: 'Trường MN Mường Luân, xã Mường Luân', href: 'https://mnmuongluan.db.edu.vn/' },
+      { label: 'Trường MN Tìa Dình, xã Tìa Dình', href: 'https://mntiadinh.db.edu.vn/' },
+    ],
+  },
+];
 
 interface LoginPageProps {
   onLoginSuccess: (targetPath?: string) => void;
@@ -64,6 +121,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [ssoNotice, setSsoNotice] = useState<string | null>(null);
+  const [openSchoolLinkGroup, setOpenSchoolLinkGroup] = useState<string | null>(null);
 
   // School Year Config Modal State (ADMIN)
   const [showYearModal, setShowYearModal] = useState(false);
@@ -839,28 +897,81 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
           </div>
           </div>
           <SchoolNews />
-          <nav className="login-school-links" aria-labelledby="school-links-title">
-            <h2 id="school-links-title" className="mb-2 text-center text-xs font-semibold text-slate-200">
+          <nav className="col-span-full border-t border-[#c9e3f1] pt-5" aria-labelledby="school-links-title">
+            <h2 id="school-links-title" className="mb-3 text-left text-xs font-semibold text-[#62778c]">
               Liên kết nhà trường
             </h2>
-            <div className="grid grid-cols-2 gap-2 min-[480px]:grid-cols-3">
+            <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-2 min-[901px]:grid-cols-3 xl:grid-cols-6">
               {[
-                { label: 'Trang thông tin điện tử', href: settings?.website || 'https://thcsxadung.db.edu.vn/', Icon: Globe },
-                { label: 'Tra cứu kết quả học tập', href: settings?.student_results_url || 'https://kqht.db.edu.vn/', Icon: GraduationCap },
-                { label: 'Đăng ký học sinh ở lại cuối tuần', href: 'https://dangky.db.edu.vn/', Icon: Calendar },
-              ].map(({ label, href, Icon }, index) => (
-                <a
-                  key={label}
-                  href={href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={`flex min-h-11 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-2.5 py-2 text-xs font-semibold leading-snug text-white transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-300 ${index === 2 ? 'col-span-2 min-[480px]:col-span-1' : ''}`}
-                >
-                  <Icon className="h-4 w-4 shrink-0 text-teal-200" aria-hidden="true" />
-                  <span className="flex-1">{label}</span>
-                  <ExternalLink className="h-3 w-3 shrink-0 text-slate-300" aria-hidden="true" />
-                </a>
-              ))}
+                ...SCHOOL_DIRECTORY_GROUPS,
+                {
+                  id: 'utilities', label: 'Tiện ích nhà trường', Icon: Globe,
+                  theme: 'border-t-[#087f83] bg-[#e6f5f8] text-[#08757b] hover:bg-[#d9eff3]',
+                  links: [
+                    { label: 'Trang thông tin điện tử', href: settings?.website || 'https://thcsxadung.db.edu.vn/' },
+                    { label: 'Tra cứu kết quả học tập', href: settings?.student_results_url || 'https://kqht.db.edu.vn/' },
+                    { label: 'Đăng ký học sinh ở lại cuối tuần', href: 'https://dangky.db.edu.vn/' },
+                  ],
+                },
+              ].map(({ id, label, Icon, theme, links }) => {
+                const isOpen = openSchoolLinkGroup === id;
+                const panelId = `school-link-panel-${id}`;
+                return (
+                  <div
+                    key={id}
+                    className="relative min-w-0"
+                    onPointerEnter={(event) => {
+                      if (event.pointerType === 'mouse') setOpenSchoolLinkGroup(id);
+                    }}
+                    onPointerLeave={(event) => {
+                      if (event.pointerType === 'mouse') setOpenSchoolLinkGroup(current => current === id ? null : current);
+                    }}
+                    onBlur={(event) => {
+                      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                        setOpenSchoolLinkGroup(current => current === id ? null : current);
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape' && isOpen) {
+                        event.preventDefault();
+                        setOpenSchoolLinkGroup(null);
+                        event.currentTarget.querySelector('button')?.focus();
+                      }
+                    }}
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      aria-controls={panelId}
+                      onClick={() => setOpenSchoolLinkGroup(current => current === id ? null : id)}
+                      className={`flex min-h-[74px] w-full items-center justify-center gap-2 rounded-xl border border-[#cddde7] border-t-[3px] px-3 py-3 text-center text-[13px] font-bold leading-snug transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 ${theme}`}
+                    >
+                      <Icon className="h-[19px] w-[19px] shrink-0" aria-hidden="true" />
+                      <span className="flex-1">{label}</span>
+                      <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+                    </button>
+                    <ul
+                      id={panelId}
+                      hidden={!isOpen}
+                      className="overflow-hidden rounded-b-xl border border-t-0 border-[#d9e4ec] bg-white text-[#34536d] shadow-[0_6px_18px_#17385112] motion-safe:animate-[siso-banner-rise_.18s_ease-out_both]"
+                    >
+                      {links.map(({ label: linkLabel, href }) => (
+                        <li key={href} className="border-b border-[#e9f0f4] last:border-b-0">
+                          <a
+                            href={href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex min-h-11 items-center gap-2 px-3 py-2.5 text-xs font-medium leading-snug transition-colors hover:bg-[#edf7fa] hover:text-[#08757b] focus-visible:bg-[#edf7fa]"
+                          >
+                            <span className="flex-1">{linkLabel}</span>
+                            <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#087f83]" aria-hidden="true" />
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
             </div>
           </nav>
         </div>
