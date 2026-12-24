@@ -528,3 +528,63 @@
     }
   }
 }
+
+/* Subtle motion and light in the school identity panel; the photograph stays still. */
+@media screen {
+  .siso-login-header > div:first-child > div:first-child:has(h1) {
+    isolation: isolate;
+    overflow: hidden;
+  }
+  .siso-login-header > div:first-child > div:first-child:has(h1)::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: -35%;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse at 22% 25%, #ffffffb3 0%, transparent 40%),
+      radial-gradient(ellipse at 75% 78%, #68c9d42b 0%, transparent 45%);
+    animation: siso-banner-aurora 12s ease-in-out infinite alternate;
+  }
+  .siso-login-header > div:first-child > div:first-child:has(h1) > div:first-child {
+    animation: siso-banner-rise .7s cubic-bezier(.2,.75,.25,1) both;
+  }
+  .siso-login-header h1 {
+    animation: siso-banner-rise .85s .12s cubic-bezier(.2,.75,.25,1) both;
+  }
+  @supports (background-clip: text) {
+    .siso-login-header h1 {
+      background-image: linear-gradient(110deg, #153e60 18%, #19476a 55%, #087f83 100%);
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+  }
+  .siso-login-header h1 + div {
+    animation: siso-banner-rise .8s .24s cubic-bezier(.2,.75,.25,1) both;
+  }
+  .siso-login-header h1 + div > span {
+    animation: siso-banner-pulse 2.8s ease-out infinite;
+  }
+  @keyframes siso-banner-rise {
+    from { opacity: 0; transform: translateY(9px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes siso-banner-aurora {
+    from { transform: translate3d(-3%, -2%, 0) scale(1); }
+    to { transform: translate3d(3%, 2%, 0) scale(1.12); }
+  }
+  @keyframes siso-banner-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 #087f8300; }
+    20% { box-shadow: 0 0 0 0 #087f8338; }
+    65% { box-shadow: 0 0 0 6px #087f8300; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .siso-login-header > div:first-child > div:first-child:has(h1)::before,
+    .siso-login-header > div:first-child > div:first-child:has(h1) > div:first-child,
+    .siso-login-header h1,
+    .siso-login-header h1 + div,
+    .siso-login-header h1 + div > span {
+      animation: none !important;
+    }
+  }
+}
