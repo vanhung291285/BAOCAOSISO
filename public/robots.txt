@@ -1,0 +1,13 @@
+User-agent: *
+Disallow: /
+Allow: /$
+Allow: /sitemap.xml$
+Allow: /robots.txt$
+Allow: /assets/
+Allow: /favicon.ico$
+Allow: /pwa-192x192.png$
+Allow: /school-xa-dung-logo.webp$
+Allow: /school-team-banner.jpg$
+Allow: /manifest.webmanifest$
+
+Sitemap: https://diemdanh.db.edu.vn/sitemap.xml
