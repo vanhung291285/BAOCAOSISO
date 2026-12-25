@@ -501,31 +501,65 @@
   }
 }
 
-/* Restore the scrolling school motto within the aligned banner. */
+/* Two identical panels move by exactly one panel width for a seamless loop.
+   The explicit pause control keeps the motto readable whenever desired. */
 @media screen {
+  .siso-login-quote {
+    min-height: 32px;
+    padding: 2px 10px;
+    gap: 4px;
+  }
   .siso-login-quote-track {
     overflow: hidden;
+    container-type: inline-size;
+  }
+  .siso-login-quote-marquee {
+    display: flex;
+    align-items: center;
+    width: max-content;
+    animation: siso-login-quote-loop 20s linear infinite;
+    animation-duration: 20s !important;
+    will-change: transform;
   }
   .siso-login-quote-text {
+    box-sizing: border-box;
+    flex: none;
+    min-width: 100cqw;
     width: max-content;
+    padding-inline: clamp(28px, 5vw, 80px);
     white-space: nowrap;
     text-wrap: nowrap;
-    animation: siso-login-quote-scroll 18s linear -5s infinite;
   }
-  @keyframes siso-login-quote-scroll {
-    from { margin-left: 100%; transform: translateX(0); }
-    to { margin-left: 0; transform: translateX(-100%); }
+  @keyframes siso-login-quote-loop {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
   }
+  .siso-login-quote-toggle {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border: 1px solid #c0dfe4;
+    border-radius: 50%;
+    background: #ffffffd9;
+    color: #087f83;
+    cursor: pointer;
+  }
+  .siso-login-quote-toggle:hover { background: #e3f3f5; }
+  .siso-login-quote-marquee.is-paused {
+    width: 100%;
+    animation: none !important;
+  }
+  .siso-login-quote-marquee.is-paused .siso-login-quote-text {
+    width: 100%;
+    padding-inline: 4px;
+    white-space: normal;
+    text-wrap: balance;
+  }
+  .siso-login-quote-marquee.is-paused .siso-login-quote-text[aria-hidden='true'] { display: none; }
   @media (max-width: 639px) {
-    .siso-login-quote-text { animation-duration: 12s; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .siso-login-quote-text {
-      width: auto;
-      white-space: normal;
-      text-wrap: balance;
-      animation: none !important;
-    }
+    .siso-login-quote-marquee { animation-duration: 12s !important; }
   }
 }
 
@@ -604,16 +638,50 @@
   .siso-login-footer::before { max-width: var(--login-wide-content); }
   .siso-login-stage { grid-template-columns: clamp(340px, 31vw, 440px) minmax(0, 1fr); }
 }
-/* Compact banner: preserve the team’s faces while freeing space for the login and news. */
+/* Compact school identity and login/news panels. Keep all actions and
+   articles available; on short screens content may scroll naturally. */
 @media screen and (min-width: 901px) {
+  .siso-login-header { padding-top: calc(8px + env(safe-area-inset-top)); }
   .siso-login-header > div:first-child > div:first-child {
-    gap: 12px;
-    padding-block: 16px;
+    gap: 6px;
+    padding-block: 9px;
   }
+  .siso-login-header > div:first-child > div:first-child > div:first-child img { width: 48px; height: 48px; }
+  .siso-login-header h1 { font-size: clamp(1.4rem, 2.35vw, 2.3rem); line-height: 1.2; }
+  .siso-login-header h1 + div { margin-top: 5px; padding-block: 2px; }
   .siso-login-header > div:first-child > div:last-child {
-    min-height: clamp(220px, 16vw, 250px);
+    min-height: clamp(140px, 10vw, 165px);
   }
+  .siso-login-header > div:first-child > div:last-child > img { object-position: 50% 26%; }
+  .siso-login-main { padding-top: 12px; padding-bottom: 10px; }
+  .siso-login-stage { gap: 14px 20px; }
+  .siso-login-card-inner { padding: 20px; }
+  .login-form-heading { margin-bottom: 12px; }
+  .login-form-heading > div:first-child { margin-bottom: 8px; }
+  .login-form-heading > div:first-child img { width: 52px; height: 52px; }
+  .login-form-heading h1 { font-size: 24px; margin-block: 4px; }
+  .siso-role-switch { margin-bottom: 12px; }
+  .siso-role-switch button { min-height: 40px; }
+  .login-field-label { margin-bottom: 4px; }
+  .siso-login-form { --tw-space-y-reverse: 0; }
+  .siso-login-form > div { margin-top: 0; margin-bottom: 10px; }
+  .login-preferences, .login-preferences label { min-height: 32px; }
+  .siso-login-form button[type='submit'] { min-height: 44px; }
+  .login-other-options summary { padding: 8px 4px; }
+  .login-news { padding: 14px; }
+  .login-news-heading { margin-bottom: 10px; }
+  .login-news-feature img { max-height: clamp(175px, 26vh, 260px); margin-bottom: 7px; }
+  .login-news-feature p { -webkit-line-clamp: 3; margin-top: 5px; }
+  .login-news-related a { padding-block: 6px; }
+  .login-news-related img { height: 44px; }
+  .siso-login-footer { padding-block: 8px; }
+  .siso-login-footer::before { margin-bottom: 6px; }
+}
+@media screen and (max-width: 900px) {
+  .siso-login-header > div:first-child > div:first-child { gap: 10px; padding-block: 12px; }
   .siso-login-header > div:first-child > div:last-child > img {
-    object-position: 50% 34%;
+    max-height: 150px;
+    object-fit: cover;
+    object-position: 50% 29%;
   }
 }
