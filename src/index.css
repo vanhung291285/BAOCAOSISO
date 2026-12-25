@@ -669,7 +669,7 @@
   .login-other-options summary { padding: 8px 4px; }
   .login-news { padding: 14px; }
   .login-news-heading { margin-bottom: 10px; }
-  .login-news-feature img { max-height: clamp(175px, 26vh, 260px); margin-bottom: 7px; }
+  .login-news-feature img { max-height: clamp(245px, 36vh, 360px); margin-bottom: 7px; }
   .login-news-feature p { -webkit-line-clamp: 3; margin-top: 5px; }
   .login-news-related a { padding-block: 6px; }
   .login-news-related img { height: 44px; }
