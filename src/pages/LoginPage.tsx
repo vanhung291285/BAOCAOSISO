@@ -27,6 +27,8 @@ import {
   BookOpen,
   Sprout,
   UserCheck,
+  Pause,
+  Play,
 } from 'lucide-react';
 import { SchoolYear, ClassItem, Profile } from '../types';
 import { resolveTeacherName, DEFAULT_CLASS_TEACHER_MAP } from '../utils/exportAttendanceStandardExcel';
@@ -123,6 +125,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [ssoNotice, setSsoNotice] = useState<string | null>(null);
   const [openSchoolLinkGroup, setOpenSchoolLinkGroup] = useState<string | null>(null);
   const [showMobileSchoolLinks, setShowMobileSchoolLinks] = useState(false);
+  const [quotePaused, setQuotePaused] = useState(false);
 
   // Close the header dropdown on outside click; keep keyboard and touch access.
   useEffect(() => {
@@ -564,10 +567,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         </div>
         <div className="siso-login-quote">
           <div className="siso-login-quote-track">
-            <p className="siso-login-quote-text">
-              “Mái trường bán trú, nơi ươm mầm ước mơ vùng cao.”
-            </p>
+            <div className={`siso-login-quote-marquee${quotePaused ? ' is-paused' : ''}`}>
+              <p className="siso-login-quote-text">“Mái trường bán trú, nơi ươm mầm ước mơ vùng cao.”</p>
+              <p className="siso-login-quote-text" aria-hidden="true">“Mái trường bán trú, nơi ươm mầm ước mơ vùng cao.”</p>
+            </div>
           </div>
+          <button
+            type="button"
+            className="siso-login-quote-toggle"
+            aria-label={quotePaused ? 'Chạy khẩu hiệu' : 'Tạm dừng khẩu hiệu'}
+            title={quotePaused ? 'Chạy khẩu hiệu' : 'Tạm dừng khẩu hiệu'}
+            onClick={() => setQuotePaused(current => !current)}
+          >
+            {quotePaused ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}
+          </button>
         </div>
           <nav className="relative z-40 order-first mb-2.5 w-full" aria-labelledby="school-links-title">
             <h2 id="school-links-title" className="sr-only">
