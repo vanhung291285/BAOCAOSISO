@@ -87,6 +87,30 @@ const SCHOOL_DIRECTORY_GROUPS = [
   },
 ];
 
+/** Decorative themes follow the Vietnam calendar every year, without affecting login. */
+type HolidayTheme = { season: 'christmas' | 'newyear'; label: string } | null;
+
+const holidayDateFormat = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+});
+
+export function getHolidayTheme(now = new Date()): HolidayTheme {
+  const parts = holidayDateFormat.formatToParts(now);
+  const year = Number(parts.find(part => part.type === 'year')?.value);
+  const month = Number(parts.find(part => part.type === 'month')?.value);
+  const day = Number(parts.find(part => part.type === 'day')?.value);
+  if (month === 12 && day >= 20 && day <= 27) {
+    return { season: 'christmas', label: 'Giáng sinh an lành' };
+  }
+  if ((month === 12 && day >= 28) || (month === 1 && day <= 3)) {
+    return { season: 'newyear', label: `Chúc mừng năm mới ${month === 12 ? year + 1 : year}` };
+  }
+  return null;
+}
+
 interface LoginPageProps {
   onLoginSuccess: (targetPath?: string) => void;
 }
@@ -126,6 +150,25 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [openSchoolLinkGroup, setOpenSchoolLinkGroup] = useState<string | null>(null);
   const [showMobileSchoolLinks, setShowMobileSchoolLinks] = useState(false);
   const [quotePaused, setQuotePaused] = useState(false);
+
+  const [holidayTheme, setHolidayTheme] = useState(() => getHolidayTheme());
+  useEffect(() => {
+    const refreshHolidayTheme = () => {
+      setHolidayTheme(previous => {
+        const next = getHolidayTheme();
+        return previous?.season === next?.season && previous?.label === next?.label ? previous : next;
+      });
+    };
+    // Check open tabs at the date boundary; update immediately on return to the page.
+    const intervalId = window.setInterval(refreshHolidayTheme, 30_000);
+    window.addEventListener('focus', refreshHolidayTheme);
+    document.addEventListener('visibilitychange', refreshHolidayTheme);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', refreshHolidayTheme);
+      document.removeEventListener('visibilitychange', refreshHolidayTheme);
+    };
+  }, []);
 
   // Close the header dropdown on outside click; keep keyboard and touch access.
   useEffect(() => {
@@ -528,7 +571,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   };
 
   return (
-    <div className="siso-login relative flex w-full flex-col justify-between font-sans">
+    <div className="siso-login relative flex w-full flex-col justify-between font-sans" data-season={holidayTheme?.season}>
       <header className="siso-login-header relative z-30 flex w-full flex-col">
         <div className="grid overflow-hidden rounded-t-[14px] border border-b-0 border-[#c6dfe8] bg-gradient-to-br from-white via-[#edf7fb] to-[#d7edf4] shadow-[0_5px_18px_#174b7014] min-[901px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:rounded-t-[20px]">
           <div className="relative z-10 flex flex-col justify-center gap-4 px-5 py-5 min-[901px]:px-7 lg:px-9 lg:py-7">
@@ -544,7 +587,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                 Trường PTDTBT THCS Xa Dung
               </p>
             </div>
-            <div>
+            <div className={holidayTheme ? 'season-identity' : undefined}>
               <h1 className="font-['Be_Vietnam_Pro',Arial,sans-serif] text-[clamp(1.7rem,2.65vw,2.65rem)] font-bold leading-[1.2] tracking-[-0.025em] text-[#153e60]">
                 ĐIỂM DANH HỌC SINH
               </h1>
@@ -552,6 +595,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                 <span className="size-2 rounded-full bg-[#087f83]" aria-hidden="true" />
                 diemdanh.db.edu.vn
               </div>
+              {holidayTheme && <span className="season-badge">{holidayTheme.label}</span>}
             </div>
           </div>
           <div className="relative min-w-0 min-[901px]:-ml-8 min-[901px]:min-h-[255px] lg:min-h-[278px]">
