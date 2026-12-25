@@ -586,12 +586,14 @@
   .siso-login-header h1 {
     animation: siso-banner-rise .85s .12s cubic-bezier(.2,.75,.25,1) both;
   }
-  @supports (background-clip: text) {
-    .siso-login-header h1 {
-      background-image: linear-gradient(110deg, #153e60 18%, #19476a 55%, #087f83 100%);
-      background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
+  .siso-login-header h1 {
+    color: #123b5a;
+    font-family: "Be Vietnam Pro", Arial, sans-serif;
+    font-weight: 700;
+    font-size: clamp(1.75rem, 2.9vw, 2.8rem);
+    line-height: 1.24;
+    letter-spacing: 0;
+    -webkit-text-fill-color: currentColor;
   }
   .siso-login-header h1 + div {
     animation: siso-banner-rise .8s .24s cubic-bezier(.2,.75,.25,1) both;
@@ -638,21 +640,18 @@
   .siso-login-footer::before { max-width: var(--login-wide-content); }
   .siso-login-stage { grid-template-columns: clamp(340px, 31vw, 440px) minmax(0, 1fr); }
 }
-/* Compact school identity and login/news panels. Keep all actions and
-   articles available; on short screens content may scroll naturally. */
+/* Restore the original school banner height, while retaining the
+   compact, accessible login and news panels below it. */
 @media screen and (min-width: 901px) {
   .siso-login-header { padding-top: calc(8px + env(safe-area-inset-top)); }
   .siso-login-header > div:first-child > div:first-child {
-    gap: 6px;
-    padding-block: 9px;
+    gap: 12px;
+    padding-block: 16px;
   }
-  .siso-login-header > div:first-child > div:first-child > div:first-child img { width: 48px; height: 48px; }
-  .siso-login-header h1 { font-size: clamp(1.4rem, 2.35vw, 2.3rem); line-height: 1.2; }
-  .siso-login-header h1 + div { margin-top: 5px; padding-block: 2px; }
   .siso-login-header > div:first-child > div:last-child {
-    min-height: clamp(140px, 10vw, 165px);
+    min-height: clamp(220px, 16vw, 250px);
   }
-  .siso-login-header > div:first-child > div:last-child > img { object-position: 50% 26%; }
+  .siso-login-header > div:first-child > div:last-child > img { object-position: 50% 34%; }
   .siso-login-main { padding-top: 12px; padding-bottom: 10px; }
   .siso-login-stage { gap: 14px 20px; }
   .siso-login-card-inner { padding: 20px; }
@@ -676,12 +675,4 @@
   .login-news-related img { height: 44px; }
   .siso-login-footer { padding-block: 8px; }
   .siso-login-footer::before { margin-bottom: 6px; }
-}
-@media screen and (max-width: 900px) {
-  .siso-login-header > div:first-child > div:first-child { gap: 10px; padding-block: 12px; }
-  .siso-login-header > div:first-child > div:last-child > img {
-    max-height: 150px;
-    object-fit: cover;
-    object-position: 50% 29%;
-  }
 }
