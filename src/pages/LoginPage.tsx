@@ -542,8 +542,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
               </p>
             </div>
             <div>
-              <h1 className="text-[clamp(1.7rem,2.65vw,2.65rem)] font-extrabold uppercase leading-[1.12] tracking-[-0.025em] text-[#153e60]">
-                Điểm danh học sinh
+              <h1 className="font-['Be_Vietnam_Pro',Arial,sans-serif] text-[clamp(1.7rem,2.65vw,2.65rem)] font-bold leading-[1.2] tracking-[-0.025em] text-[#153e60]">
+                ĐIỂM DANH HỌC SINH
               </h1>
               <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-[#b8dde0] bg-white/80 px-3 py-1 text-xs font-semibold tracking-wide text-[#087f83] sm:text-sm">
                 <span className="size-2 rounded-full bg-[#087f83]" aria-hidden="true" />
