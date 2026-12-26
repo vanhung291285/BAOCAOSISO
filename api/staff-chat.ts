@@ -1,6 +1,6 @@
 import {RECALLED_MESSAGE,RECALLED_LABEL,publicChatMessage} from '../src/services/chatMessageState.js';
 import {chatTopics,notifyChatChange} from '../server/chat/realtime.js';
-import {teacherToken,verifyTeacherToken} from '../server/chat/teacherSession.js';
+import {teacherToken,verifyTeacherToken,teacherPasswordProof,matchesTeacherPasswordProof} from '../server/chat/teacherSession.js';
 import {getTeacherIdentity,ensureTeacherAccount,getTeacherAuthUser,getTeacherLoginProfile,normalizeTeacherLogin,publicTeacherProfile,teacherCredentialVersion,teacherSessionVersionMatches,teacherMustChangePassword} from '../server/chat/teacherAccounts.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -17,10 +17,14 @@ export default async function handler(req:any,res:any) {
  const url=process.env.SUPABASE_URL||process.env.VITE_SUPABASE_URL,key=process.env.SUPABASE_SERVICE_ROLE_KEY;
  if(!url||!key)return res.status(503).json({error:'Chat chưa được cấu hình trên máy chủ.'});
  const db=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(15000)})}});
+ const authBusy=(error:any)=>error?.status===429||error?.status>=500||error?.name==='AuthRetryableFetchError';
+ // This response is emitted only before any password update, so retrying is safe.
+ const retryAuth=()=>{res.setHeader('Retry-After','5');return res.status(429).json({error:'Hệ thống xác thực đang bận, đang chờ lượt. Vui lòng đợi.',retryable:true});};
  const check=(r:any)=>{if(r.error)throw r.error;return r.data;};
  try{
   const ip=String(req.headers['x-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0];
-  const allowed=check(await db.rpc('staff_chat_allow_request',{p_key:createHash('sha256').update(`${['login','teacher-login'].includes(body.action)?'login':'api'}:${ip}`).digest('hex'),p_limit:['login','teacher-login'].includes(body.action)?60:3000,p_window:60}));
+  const bucket=body.action==='teacher-login'?'teacher-login-ip':body.action==='login'?'login':'api';
+  const allowed=check(await db.rpc('staff_chat_allow_request',{p_key:createHash('sha256').update(`${bucket}:${ip}`).digest('hex'),p_limit:bucket==='teacher-login-ip'?180:bucket==='login'?60:3000,p_window:60}));
   if(!allowed)return res.status(429).json({error:'Thao tác quá nhanh. Vui lòng đợi một phút.'});
   if(body.action==='status'){
    const ready=check(await db.from('staff_chat_accounts').select('id').eq('is_admin',true).eq('enabled',true).limit(1));
@@ -52,8 +56,11 @@ export default async function handler(req:any,res:any) {
    if(!version)return invalid();
    const {profile,cls}=await getTeacherIdentity(db,matched.id,matched.classId);
    const auth=await db.auth.signInWithPassword({email:authUser.email,password:body.password});
+   if(authBusy(auth.error))return retryAuth();
    if(auth.error||!auth.data.session||auth.data.user?.id!==account.id)return invalid();
-   res.setHeader('Set-Cookie',sessionCookie(teacherToken({accountId:account.id,profileId:profile.id,classId:cls.id,credentialVersion:version},key),3600,secure,profile.id));
+   const mustChange=teacherMustChangePassword(authUser);
+   const proof=mustChange?{passwordProof:teacherPasswordProof(account.id,version,body.password,key),passwordProofExpires:Math.floor(Date.now()/1000)+600}:{};
+   res.setHeader('Set-Cookie',sessionCookie(teacherToken({accountId:account.id,profileId:profile.id,classId:cls.id,credentialVersion:version,...proof},key),3600,secure,profile.id));
    return res.status(200).json({account,profile:publicTeacherProfile(profile,cls),username:matched.username,mustChangePassword:teacherMustChangePassword(authUser),identityMode:'PASSWORD'});
   }
   if(body.action==='login'){
@@ -74,9 +81,11 @@ export default async function handler(req:any,res:any) {
   let account:any;
   let teacherProfile:any;
   let teacherAuthUser:any;
+  let passwordProof:string|undefined;
   if(token.startsWith('gvcn.')){
    const teacher=verifyTeacherToken(token,key);
    if(!teacher)return res.status(401).json({error:'Phiên GVCN hết hạn. Đang kết nối lại.'});
+   passwordProof=teacher.passwordProof;
    const {profile,cls}=await getTeacherIdentity(db,teacher.profileId,teacher.classId);
    account=check(await db.from('staff_chat_accounts').select('*').eq('id',teacher.accountId).eq('enabled',true).maybeSingle());
    if(!account||account.is_admin||account.role_label!=='GVCN'||account.profile_id!==teacher.profileId)return res.status(403).json({error:'Tài khoản GVCN không được cấp quyền này.'});
@@ -97,11 +106,30 @@ export default async function handler(req:any,res:any) {
   if(body.action==='teacher-change-password'){
    if(!teacherProfile||!teacherAuthUser||!teacherCredentialVersion(teacherAuthUser))return res.status(403).json({error:'Vui lòng đăng nhập bằng mật khẩu GVCN.'});
    if(typeof body.currentPassword!=='string'||typeof body.newPassword!=='string'||body.newPassword.length<10||body.newPassword.length>128||body.currentPassword.length>128||body.currentPassword===body.newPassword)return res.status(400).json({error:'Mật khẩu mới phải khác mật khẩu hiện tại và có ít nhất 10 ký tự.'});
-   const authClient=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
-   const auth=await authClient.auth.signInWithPassword({email:teacherAuthUser.email,password:body.currentPassword});
-   if(auth.error||auth.data.user?.id!==account.id||!auth.data.session)return res.status(401).json({error:'Mật khẩu hiện tại không đúng.'});
+   const changeAllowed=check(await db.rpc('staff_chat_allow_request',{p_key:`teacher-change:${account.id}`,p_limit:6,p_window:60}));
+   if(!changeAllowed)return res.status(429).json({error:'Thao tác đổi mật khẩu quá nhiều lần. Vui lòng đợi một phút.'});
+   // First login already verified this exact password. Keep the current-password check
+   // without a second token grant during the school-wide rollout.
+   if(passwordProof&&teacherMustChangePassword(teacherAuthUser)){
+    if(!matchesTeacherPasswordProof(passwordProof,account.id,teacherCredentialVersion(teacherAuthUser)!,body.currentPassword,key))
+     return res.status(401).json({error:'Mật khẩu hiện tại không đúng.'});
+   }else{
+    const authClient=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(15000)})}});
+    const auth=await authClient.auth.signInWithPassword({email:teacherAuthUser.email,password:body.currentPassword});
+    if(authBusy(auth.error))return retryAuth();
+    if(auth.error||auth.data.user?.id!==account.id||!auth.data.session)return res.status(401).json({error:'Mật khẩu hiện tại không đúng.'});
+   }
    const version=randomUUID();
-   check(await db.auth.admin.updateUserById(account.id,{password:body.newPassword,app_metadata:{...teacherAuthUser.app_metadata,school_teacher_credential_version:version,school_teacher_must_change_password:false}}));
+   const update=await db.auth.admin.updateUserById(account.id,{password:body.newPassword,app_metadata:{...teacherAuthUser.app_metadata,school_teacher_credential_version:version,school_teacher_must_change_password:false}});
+   if(update.error){
+    // A response can be lost after Auth commits. Confirm this exact update by its
+    // unique credential version, rather than replaying an uncertain write.
+    const latest=await getTeacherAuthUser(db,account.id);
+    if(teacherCredentialVersion(latest)!==version||teacherMustChangePassword(latest)){
+     if(update.error.status===429&&teacherCredentialVersion(latest)===teacherCredentialVersion(teacherAuthUser))return retryAuth();
+     throw update.error;
+    }
+   }
    res.setHeader('Set-Cookie',sessionCookie(teacherToken({accountId:account.id,profileId:teacherProfile.id,classId:teacherProfile.assigned_class_id,credentialVersion:version},key),3600,secure,teacherProfile.id));
    return res.status(200).json({ok:true,profile:teacherProfile,mustChangePassword:false});
   }
@@ -196,6 +224,7 @@ export default async function handler(req:any,res:any) {
   return res.status(400).json({error:'Thao tác không hợp lệ.'});
  }catch(e:any){
   if(['NOT_ASSIGNED_TEACHER','TEACHER_CHAT_DISABLED'].includes(e?.message))return res.status(403).json({error:e.message==='NOT_ASSIGNED_TEACHER'?'Lớp chưa có hồ sơ GVCN đang hoạt động. Quản trị kiểm tra phân công lớp.':'Tài khoản chat GVCN đã bị tạm khóa hoặc không hợp lệ.'});
+  if(body.action==='teacher-change-password')return res.status(503).json({error:'Chưa xác nhận được kết quả đổi mật khẩu. Nếu mất kết nối, quay lại đăng nhập bằng mật khẩu mới; nếu chưa đổi, dùng mật khẩu cũ.'});
   const missing=['42P01','42883','PGRST202','PGRST205'].includes(e?.code);
   return res.status(503).json({error:missing?'Chat chưa được khởi tạo trong Supabase. Quản trị cần chạy bản SQL thiết lập chat.':'Không kết nối được máy chủ chat. Vui lòng thử lại; tin chưa được xác nhận gửi.'});
  }
