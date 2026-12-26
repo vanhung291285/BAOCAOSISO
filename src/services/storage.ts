@@ -1,3 +1,4 @@
+import { confirmTeacherReportScope } from './staffChat';
 import {attendanceDayOff} from './gradeAttendanceStats';
 import { persistBoardingReports } from './boardingPersistence';
 import { persistDailyReport, validateAttendanceValues } from './dailyReportPersistence';
@@ -2347,6 +2348,7 @@ export const StorageService = {
 
   async saveBoardingReportsBulk(reports: BoardingDailyReport[], savedBy?: Profile): Promise<void> {
     ensureInitialized();
+    if(savedBy?.role==='GVCN') for(const classId of new Set(reports.map(r=>r.class_id)))await confirmTeacherReportScope(savedBy,classId);
     const saved = await persistBoardingReports(getSupabaseClient(), reports);
     const list = await this.getBoardingReports();
     const keys = new Set(saved.map(r=>`${r.class_id}::${r.date}`));
@@ -2359,6 +2361,7 @@ export const StorageService = {
 
   async saveBoardingReport(report: BoardingDailyReport, savedBy?: Profile): Promise<void> {
     ensureInitialized();
+    if(savedBy?.role==='GVCN')await confirmTeacherReportScope(savedBy,report.class_id);
     const [finalReport] = await persistBoardingReports(getSupabaseClient(), [{
       ...report, updated_at: new Date().toISOString(), submitted_at: report.submitted_at || new Date().toISOString(),
     }]);
@@ -3402,6 +3405,7 @@ export const StorageService = {
     } catch {}
     const targetClass = allClasses.find((c) => matchClassReport(classId, c)) || null;
     const canonicalClassId = targetClass?.id || classId;
+    await confirmTeacherReportScope(user,canonicalClassId);
 
     const reports = readCachedRows<DailyReport>(STORAGE_KEYS.REPORTS);
     const cleanDate = (d: any) => String(d || '').split('T')[0].trim();
@@ -3433,9 +3437,8 @@ export const StorageService = {
           let addr = cleanStudentAddress(st.address);
           if (!addr) {
             const m = st.id
-              ? storedStudents.find((s) => s.id === st.id)
-              : storedStudents.find((s) => matchClassReport(s.class_id, canonicalClassId) && (s.full_name || '').trim().toLowerCase() === (st.full_name || '').trim().toLowerCase())
-                || storedStudents.find((s) => (s.full_name || '').trim().toLowerCase() === (st.full_name || '').trim().toLowerCase());
+              ? storedStudents.find((s) => s.id === st.id && matchClassReport(s.class_id, canonicalClassId))
+              : storedStudents.find((s) => matchClassReport(s.class_id, canonicalClassId) && (s.full_name || '').trim().toLowerCase() === (st.full_name || '').trim().toLowerCase());
             if (m && isValidStudentAddress(m.address || m.village)) {
               addr = cleanStudentAddress(m.address || m.village);
             } else {
@@ -3613,6 +3616,7 @@ export const StorageService = {
     if (!isAllowed) {
       throw new Error('Bạn không có quyền reset báo cáo sĩ số này!');
     }
+    await confirmTeacherReportScope(user,resolvedClassId);
 
     // 1. Tìm & xóa khỏi danh sách reports cục bộ
     const rawReports = localStorage.getItem(STORAGE_KEYS.REPORTS);
