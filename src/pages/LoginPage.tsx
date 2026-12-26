@@ -270,12 +270,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   // Sorted classes by grade
   const sortedClasses = useMemo(() => {
     return [...classes]
-      .filter((c) => c.active !== false)
+      .filter((c) => c.active !== false && (!activeYear || c.school_year_id === activeYear.id))
       .sort((a, b) => {
         if (a.grade !== b.grade) return (a.grade || 0) - (b.grade || 0);
         return (a.class_name || '').localeCompare(b.class_name || '', undefined, { numeric: true });
       });
-  }, [classes]);
+  }, [classes,activeYear?.id]);
 
   // Danh sách các khối lớp lấy động từ cấu hình lớp học thực tế (hỗ trợ Tiểu học 1-5, THCS 6-9, THPT, v.v.)
   const distinctGrades = useMemo(() => {
@@ -739,7 +739,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   Năm học {activeYear?.name || '2026-2027'}
                 </p>
                 <h1>Đăng nhập</h1>
-                <span>{activeTab === 'GVCN' ? (isLegacyTeacher ? 'Tạm thời chọn lớp nếu chưa được cấp mật khẩu.' : 'Nhập tên lớp và mật khẩu để báo cáo sĩ số.') : 'Dành cho Ban Giám hiệu và quản trị viên.'}</span>
+                <span>{activeTab === 'GVCN' ? (isLegacyTeacher ? 'Tạm thời chọn lớp nếu chưa được cấp mật khẩu.' : 'Chọn tên lớp và nhập mật khẩu để báo cáo sĩ số.') : 'Dành cho Ban Giám hiệu và quản trị viên.'}</span>
               </div>
 
               {/* Segmented Tab Switcher (Giáo Viên / Nhân Viên vs Ban Giám Hiệu) */}
@@ -826,14 +826,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   <div className="login-field relative flex items-center border border-slate-200 hover:border-slate-300 focus-within:border-[#00897b] focus-within:ring-2 focus-within:ring-[#00897b]/15 rounded-xl px-3 h-12 bg-slate-50/60 focus-within:bg-white transition-all shadow-2xs">
                     <User className="w-4 h-4 text-slate-400 shrink-0 mr-2.5" />
 
-                    {isLegacyTeacher ? (
-                      /* GVCN: TÊN LỚP (Mặc định: "Chọn tên lớp") */
+                    {activeTab==='GVCN' ? (
+                      /* GVCN: chọn lớp từ danh sách của năm học đang hoạt động */
                       <div className="login-class-control relative flex-1 min-w-0 h-full">
                         <select
-                          id="login-class-select"
-                          aria-label="Lớp phụ trách"
-                          value={selectedClassId}
-                          onChange={(e) => handleClassChange(e.target.value)}
+                          id={isLegacyTeacher?"login-class-select":"login-username"}
+                          name={isLegacyTeacher?"legacy-class":"class-name"}
+                          aria-label={isLegacyTeacher?"Lớp phụ trách":"Tên đăng nhập (tên lớp)"}
+                          value={isLegacyTeacher?selectedClassId:email}
+                          onChange={(e) => {if(isLegacyTeacher)handleClassChange(e.target.value);else {setEmail(e.target.value);setError('');}}}
                           required
                           className="w-full bg-transparent text-xs sm:text-[13.5px] font-semibold text-slate-800 focus:outline-hidden cursor-pointer appearance-none pr-6"
                         >
@@ -845,7 +846,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                             return (
                               <optgroup key={grade} label={gradeLabel}>
                                 {grp.map((c) => (
-                                  <option key={c.id} value={c.id}>
+                                  <option key={c.id} value={isLegacyTeacher?c.id:c.class_name}>
                                     Lớp {c.class_name}
                                   </option>
                                 ))}
@@ -855,13 +856,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                           {otherClasses.length > 0 && (
                             <optgroup label="Khối khác">
                               {otherClasses.map((c) => (
-                                <option key={c.id} value={c.id}>
+                                <option key={c.id} value={isLegacyTeacher?c.id:c.class_name}>
                                   Lớp {c.class_name}
                                 </option>
                               ))}
                             </optgroup>
                           )}
                         </select>
+                        {!isLegacyTeacher&&<input name="username" type="text" autoComplete="username" readOnly value={email} tabIndex={-1} className="sr-only" aria-hidden="true"/>}
                         <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-0 top-1/2 -translate-y-1/2 pointer-events-none" />
                       </div>
                     ) : (
@@ -875,7 +877,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                         autoCorrect="off"
                         spellCheck="false"
                         required
-                        placeholder={activeTab==='GVCN'?'Ví dụ: 6A1':'Tên đăng nhập hoặc email'}
+                        placeholder="Tên đăng nhập hoặc email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         className="w-full bg-transparent text-xs sm:text-[13.5px] font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-hidden"
