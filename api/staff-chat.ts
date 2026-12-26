@@ -1,7 +1,7 @@
 import {RECALLED_MESSAGE,RECALLED_LABEL,publicChatMessage} from '../src/services/chatMessageState.js';
 import {chatTopics,notifyChatChange} from '../server/chat/realtime.js';
 import {teacherToken,verifyTeacherToken} from '../server/chat/teacherSession.js';
-import {getTeacherIdentity,ensureTeacherAccount} from '../server/chat/teacherAccounts.js';
+import {getTeacherIdentity,ensureTeacherAccount,getTeacherAuthUser,getTeacherLoginProfile,normalizeTeacherLogin,publicTeacherProfile,teacherCredentialVersion,teacherSessionVersionMatches,teacherMustChangePassword} from '../server/chat/teacherAccounts.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHash, randomUUID } from 'node:crypto';
 import {readSessionToken,sessionCookie,chatCookieName} from '../server/chat/session.js';
@@ -20,7 +20,7 @@ export default async function handler(req:any,res:any) {
  const check=(r:any)=>{if(r.error)throw r.error;return r.data;};
  try{
   const ip=String(req.headers['x-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0];
-  const allowed=check(await db.rpc('staff_chat_allow_request',{p_key:createHash('sha256').update(`${body.action==='login'?'login':'api'}:${ip}`).digest('hex'),p_limit:body.action==='login'?60:3000,p_window:60}));
+  const allowed=check(await db.rpc('staff_chat_allow_request',{p_key:createHash('sha256').update(`${['login','teacher-login'].includes(body.action)?'login':'api'}:${ip}`).digest('hex'),p_limit:['login','teacher-login'].includes(body.action)?60:3000,p_window:60}));
   if(!allowed)return res.status(429).json({error:'Thao tác quá nhanh. Vui lòng đợi một phút.'});
   if(body.action==='status'){
    const ready=check(await db.from('staff_chat_accounts').select('id').eq('is_admin',true).eq('enabled',true).limit(1));
@@ -30,15 +30,38 @@ export default async function handler(req:any,res:any) {
    if(typeof body.profileId!=='string'||!body.profileId||body.profileId.length>128||typeof body.classId!=='string'||!body.classId||body.classId.length>128)return res.status(400).json({error:'Chưa xác định được lớp và GVCN.'});
    const {profile,cls}=await getTeacherIdentity(db,body.profileId,body.classId);
    const account=await ensureTeacherAccount(db,profile);
+   const authUser=await getTeacherAuthUser(db,account.id);
+   if(teacherCredentialVersion(authUser))return res.status(403).json({error:'Tài khoản đã được cấp mật khẩu. Vui lòng đăng nhập bằng tên đăng nhập và mật khẩu.'});
    res.setHeader('Set-Cookie',sessionCookie(teacherToken({accountId:account.id,profileId:profile.id,classId:cls.id},key),3600,secure,profile.id));
-   return res.status(200).json({account,realtime:chatTopics(account.id,key),identityMode:'CLASS_SELECTION'});
+   return res.status(200).json({account,profile:publicTeacherProfile(profile,cls),realtime:chatTopics(account.id,key),identityMode:'CLASS_SELECTION'});
+  }
+  if(body.action==='teacher-login'){
+   const username=normalizeTeacherLogin(body.username);
+   const invalid=()=>res.status(401).json({error:'Tên đăng nhập hoặc mật khẩu không đúng, hoặc tài khoản chưa được cấp.'});
+   if(!username||typeof body.password!=='string'||!body.password||body.password.length>128)return invalid();
+   const loginAllowed=check(await db.rpc('staff_chat_allow_request',{p_key:createHash('sha256').update('teacher-login:'+username).digest('hex'),p_limit:6,p_window:60}));
+   if(!loginAllowed)return res.status(429).json({error:'Thử đăng nhập quá nhiều lần. Vui lòng đợi một phút.'});
+   const matched=await getTeacherLoginProfile(db,username);
+   if(!matched)return invalid();
+   const accountLimit=check(await db.rpc('staff_chat_allow_request',{p_key:createHash('sha256').update('teacher-account-login:'+matched.id).digest('hex'),p_limit:6,p_window:60}));
+   if(!accountLimit)return res.status(429).json({error:'Thử đăng nhập quá nhiều lần. Vui lòng đợi một phút.'});
+   const account=check(await db.from('staff_chat_accounts').select('*').eq('profile_id',matched.id).eq('enabled',true).maybeSingle());
+   if(!account||account.is_admin||account.role_label!=='GVCN')return invalid();
+   const authUser=await getTeacherAuthUser(db,account.id);
+   const version=teacherCredentialVersion(authUser);
+   if(!version)return invalid();
+   const {profile,cls}=await getTeacherIdentity(db,matched.id,matched.classId);
+   const auth=await db.auth.signInWithPassword({email:authUser.email,password:body.password});
+   if(auth.error||!auth.data.session||auth.data.user?.id!==account.id)return invalid();
+   res.setHeader('Set-Cookie',sessionCookie(teacherToken({accountId:account.id,profileId:profile.id,classId:cls.id,credentialVersion:version},key),3600,secure,profile.id));
+   return res.status(200).json({account,profile:publicTeacherProfile(profile,cls),username:matched.username,mustChangePassword:teacherMustChangePassword(authUser),identityMode:'PASSWORD'});
   }
   if(body.action==='login'){
    const loginAllowed=check(await db.rpc('staff_chat_allow_request',{p_key:createHash('sha256').update(`account-login:${String(body.profileId).slice(0,128)}`).digest('hex'),p_limit:6,p_window:60}));
    if(!loginAllowed)return res.status(429).json({error:'Tài khoản thử đăng nhập quá nhiều lần. Vui lòng đợi một phút.'});
    if(typeof body.profileId!=='string'||body.profileId.length>128||typeof body.password!=='string'||body.password.length>128)return res.status(400).json({error:'Thông tin đăng nhập không hợp lệ.'});
    const account=check(await db.from('staff_chat_accounts').select('*').eq('profile_id',body.profileId).eq('enabled',true).maybeSingle());
-   if(!account)return res.status(401).json({error:'Tài khoản chưa được cấp quyền chat hoặc mật khẩu không đúng.'});
+   if(!account||account.role_label==='GVCN')return res.status(401).json({error:'Tài khoản chưa được cấp quyền hoặc mật khẩu không đúng.'});
    const user=check(await db.auth.admin.getUserById(account.id))?.user;
    if(!user?.email)throw new Error('CHAT_ACCOUNT_INCOMPLETE');
    const auth=await db.auth.signInWithPassword({email:user.email,password:body.password});
@@ -49,26 +72,43 @@ export default async function handler(req:any,res:any) {
   const token=readSessionToken(req.headers,typeof body.profileId==='string'?body.profileId:undefined);
   if(!token||token.length>6000)return res.status(401).json({error:'Vui lòng đăng nhập tài khoản ở trang chính.'});
   let account:any;
+  let teacherProfile:any;
+  let teacherAuthUser:any;
   if(token.startsWith('gvcn.')){
    const teacher=verifyTeacherToken(token,key);
    if(!teacher)return res.status(401).json({error:'Phiên GVCN hết hạn. Đang kết nối lại.'});
-   await getTeacherIdentity(db,teacher.profileId,teacher.classId);
+   const {profile,cls}=await getTeacherIdentity(db,teacher.profileId,teacher.classId);
    account=check(await db.from('staff_chat_accounts').select('*').eq('id',teacher.accountId).eq('enabled',true).maybeSingle());
    if(!account||account.is_admin||account.role_label!=='GVCN'||account.profile_id!==teacher.profileId)return res.status(403).json({error:'Tài khoản GVCN không được cấp quyền này.'});
+   teacherAuthUser=await getTeacherAuthUser(db,account.id);
+   if(!teacherSessionVersionMatches(teacherAuthUser,teacher.credentialVersion))return res.status(401).json({error:'Thông tin đăng nhập đã thay đổi. Vui lòng đăng nhập lại.'});
+   teacherProfile=publicTeacherProfile(profile,cls);
   }else{
    const verified=await db.auth.getUser(token);
    if(verified.error||!verified.data.user)return res.status(401).json({error:'Phiên tài khoản hết hạn. Vui lòng đăng nhập lại ở trang chính.'});
    account=check(await db.from('staff_chat_accounts').select('*').eq('id',verified.data.user.id).eq('enabled',true).maybeSingle());
-   if(!account)return res.status(403).json({error:'Tài khoản chat chưa được cấp quyền hoặc đã bị tạm khóa.'});
+   if(!account||account.role_label==='GVCN')return res.status(403).json({error:'Tài khoản chưa được cấp quyền hoặc đã bị tạm khóa.'});
   }
   if(body.profileId!==account.profile_id)return res.status(409).json({error:'Phiên đăng nhập không khớp tài khoản đang chọn. Vui lòng đăng nhập lại.'});
   // Upgrade an existing single-account cookie without disturbing other signed-in tabs.
   if(!String(req.headers.cookie||'').split(';').some((c:string)=>c.trim().startsWith(`${chatCookieName(account.profile_id)}=`)))res.setHeader('Set-Cookie',sessionCookie(token,3600,secure,account.profile_id));
   const accountAllowed=check(await db.rpc('staff_chat_allow_request',{p_key:`api:${account.id}`,p_limit:180,p_window:60}));
   if(!accountAllowed)return res.status(429).json({error:'Tài khoản thao tác quá nhanh. Vui lòng đợi một phút.'});
+  if(body.action==='teacher-change-password'){
+   if(!teacherProfile||!teacherAuthUser||!teacherCredentialVersion(teacherAuthUser))return res.status(403).json({error:'Vui lòng đăng nhập bằng mật khẩu GVCN.'});
+   if(typeof body.currentPassword!=='string'||typeof body.newPassword!=='string'||body.newPassword.length<10||body.newPassword.length>128||body.currentPassword.length>128||body.currentPassword===body.newPassword)return res.status(400).json({error:'Mật khẩu mới phải khác mật khẩu hiện tại và có ít nhất 10 ký tự.'});
+   const authClient=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+   const auth=await authClient.auth.signInWithPassword({email:teacherAuthUser.email,password:body.currentPassword});
+   if(auth.error||auth.data.user?.id!==account.id||!auth.data.session)return res.status(401).json({error:'Mật khẩu hiện tại không đúng.'});
+   const version=randomUUID();
+   check(await db.auth.admin.updateUserById(account.id,{password:body.newPassword,app_metadata:{...teacherAuthUser.app_metadata,school_teacher_credential_version:version,school_teacher_must_change_password:false}}));
+   res.setHeader('Set-Cookie',sessionCookie(teacherToken({accountId:account.id,profileId:teacherProfile.id,classId:teacherProfile.assigned_class_id,credentialVersion:version},key),3600,secure,teacherProfile.id));
+   return res.status(200).json({ok:true,profile:teacherProfile,mustChangePassword:false});
+  }
+  if(teacherAuthUser&&teacherMustChangePassword(teacherAuthUser))return res.status(403).json({error:'Vui lòng đổi mật khẩu khởi tạo trước khi sử dụng hệ thống.'});
   if(body.action==='session'){
    if(body.profileId!==account.profile_id)return res.status(409).json({error:'Vui lòng đăng nhập đúng tài khoản để sử dụng tin nhắn.'});
-   return res.status(200).json({account,realtime:chatTopics(account.id,key)});
+   return res.status(200).json({account,...(teacherProfile?{profile:teacherProfile}:{}),realtime:chatTopics(account.id,key)});
   }
   if(body.action==='inbox'){
    const contacts=check(await db.from('staff_chat_accounts').select('id,profile_id,display_name,role_label').eq('enabled',true).neq('id',account.id).order('display_name'));
@@ -133,6 +173,18 @@ export default async function handler(req:any,res:any) {
    if(typeof body.targetProfileId!=='string'||typeof body.password!=='string'||body.password.length<10||body.password.length>128)return res.status(400).json({error:'Mật khẩu tài khoản cần từ 10 đến 128 ký tự.'});
    const profile=check(await db.from('profiles').select('id,full_name,role').eq('id',body.targetProfileId).eq('active',true).maybeSingle());
    if(!profile)return res.status(404).json({error:'Không tìm thấy tài khoản đang hoạt động.'});
+   if(profile.role==='GVCN'){
+    const {profile:teacher,cls}=await getTeacherIdentity(db,profile.id);
+    const username=normalizeTeacherLogin(cls.class_name);
+    const loginProfile=username?await getTeacherLoginProfile(db,username):null;
+    if(!username||loginProfile?.id!==teacher.id||loginProfile?.classId!==cls.id)return res.status(400).json({error:'Tên đăng nhập GVCN chưa hợp lệ hoặc trùng. Hãy kiểm tra thông tin tài khoản.'});
+    const target=await ensureTeacherAccount(db,teacher);
+    const authUser=await getTeacherAuthUser(db,target.id);
+    if(body.onlyUnprovisioned===true&&teacherCredentialVersion(authUser))return res.status(200).json({ok:true,username,classId:cls.id,skipped:true});
+    const credentialVersion=randomUUID();
+    check(await db.auth.admin.updateUserById(target.id,{password:body.password,app_metadata:{...authUser.app_metadata,school_teacher_credential_version:credentialVersion,school_teacher_must_change_password:true}}));
+    return res.status(200).json({ok:true,username,classId:cls.id});
+   }
    const existing=check(await db.from('staff_chat_accounts').select('*').eq('profile_id',profile.id).maybeSingle());
    if(existing){check(await db.auth.admin.updateUserById(existing.id,{password:body.password}));return res.status(200).json({ok:true});}
    const created=check(await db.auth.admin.createUser({email:`chat-${randomUUID()}@chat.db.edu.vn`,password:body.password,email_confirm:true})).user;
