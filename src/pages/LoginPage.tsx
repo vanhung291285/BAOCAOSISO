@@ -426,6 +426,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   // Submit Handler
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(isSubmitting)return;
     setError('');
     setIsSubmitting(true);
 
@@ -982,7 +983,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                     disabled={isSubmitting}
                     className="min-h-12 w-full px-4 rounded-xl bg-gradient-to-r from-[#003B5C] via-[#005B82] to-[#00897B] hover:opacity-95 text-white font-bold text-xs sm:text-sm uppercase tracking-wider shadow-md shadow-teal-900/20 active:scale-[0.99] transition-all cursor-pointer flex items-center justify-center"
                   >
-                    <span>{isSubmitting ? 'Đang đăng nhập…' : activeTab === 'GVCN' ? 'Vào báo cáo sĩ số' : 'Đăng nhập'}</span>
+                    <span>{isSubmitting ? 'Đang đăng nhập, vui lòng đợi…' : activeTab === 'GVCN' ? 'Vào báo cáo sĩ số' : 'Đăng nhập'}</span>
                   </button>
                 </div>
 
@@ -1091,7 +1092,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
               </label>
               {changeError&&<p role="alert" className="text-xs p-3 rounded-xl bg-red-50 text-red-700">{changeError}</p>}
               <p className="text-xs text-slate-500">Nếu trình duyệt hỏi lưu mật khẩu mới, có thể chọn “Lưu” để lần sau tự điền. Không lưu trên máy dùng chung.</p>
-              <button type="submit" disabled={changingPassword} className="min-h-12 w-full rounded-xl bg-teal-700 text-white font-bold disabled:opacity-50">{changingPassword?'Đang đổi…':'Đổi mật khẩu và vào báo cáo'}</button>
+              <button type="submit" disabled={changingPassword} className="min-h-12 w-full rounded-xl bg-teal-700 text-white font-bold disabled:opacity-50">{changingPassword?'Đang đổi mật khẩu, vui lòng đợi…':'Đổi mật khẩu và vào báo cáo'}</button>
               <button type="button" disabled={changingPassword} onClick={cancelChange} className="block mx-auto text-xs text-slate-600 hover:underline">Hủy và quay về đăng nhập</button>
             </form>
           </div>
