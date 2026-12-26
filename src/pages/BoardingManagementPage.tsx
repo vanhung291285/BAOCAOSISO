@@ -130,8 +130,7 @@ export const BoardingManagementPage: React.FC<BoardingManagementPageProps> = ({ 
   const myAssignedClass = useMemo(() => {
     if (!isGVCN || !currentUser) return null;
     return (
-      classes.find((c) => currentUser.assigned_class_id && c.id === currentUser.assigned_class_id) ||
-      classes.find((c) => currentUser.id && c.homeroom_teacher_id === currentUser.id) ||
+      classes.find((c) => currentUser.assigned_class_id && c.id === currentUser.assigned_class_id&&c.active!==false) ||
       null
     );
   }, [classes, isGVCN, currentUser]);
@@ -139,9 +138,7 @@ export const BoardingManagementPage: React.FC<BoardingManagementPageProps> = ({ 
   // Selected Class ID
   const [selectedClassId, setSelectedClassId] = useState<string>(() => {
     if (isGVCN) {
-      if (currentUser?.assigned_class_id) return currentUser.assigned_class_id;
-      const found = classes.find((c) => currentUser?.id && c.homeroom_teacher_id === currentUser.id);
-      if (found) return found.id;
+      return currentUser?.assigned_class_id||'';
     }
     const firstActive = classes.find((c) => c.active && !c.is_locked);
     return firstActive?.id || classes[0]?.id || '';
@@ -151,22 +148,22 @@ export const BoardingManagementPage: React.FC<BoardingManagementPageProps> = ({ 
   useEffect(() => {
     if (classes.length > 0) {
       if (!selectedClassId || !classes.some((c) => c.id === selectedClassId)) {
-        if (isGVCN && myAssignedClass) {
-          setSelectedClassId(myAssignedClass.id);
+        if (isGVCN) {
+          setSelectedClassId(currentUser?.assigned_class_id||'');
         } else {
           const firstActive = classes.find((c) => c.active && !c.is_locked);
           setSelectedClassId(firstActive?.id || classes[0].id);
         }
       }
     }
-  }, [classes, isGVCN, myAssignedClass, selectedClassId]);
+  }, [classes, isGVCN, myAssignedClass, selectedClassId,currentUser?.assigned_class_id]);
 
   // Keep in sync with user's class if GVCN
   useEffect(() => {
-    if (isGVCN && myAssignedClass && selectedClassId !== myAssignedClass.id) {
-      setSelectedClassId(myAssignedClass.id);
+    if (isGVCN && selectedClassId!==currentUser?.assigned_class_id) {
+      setSelectedClassId(currentUser?.assigned_class_id||'');
     }
-  }, [isGVCN, myAssignedClass, selectedClassId]);
+  }, [isGVCN, selectedClassId,currentUser?.assigned_class_id]);
 
   // Selected Class info
   const selectedClass = useMemo(() => {
@@ -742,6 +739,7 @@ export const BoardingManagementPage: React.FC<BoardingManagementPageProps> = ({ 
   // Save Meal Attendance Report
   const handleSaveMealReport = async () => {
     if (!selectedClassId || !selectedDate) return;
+    if(isGVCN&&(!myAssignedClass||selectedClassId!==currentUser?.assigned_class_id)){showToast('GVCN chỉ được báo ăn lớp được phân công.','error');return;}
     if(!mealSchedule.isMealDay){showToast('Ngày này không tổ chức ăn theo lịch nhà trường. Không gửi suất ăn.','error');return;}
 
     if (!isDailyAttendanceSubmitted) {

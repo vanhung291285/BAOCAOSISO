@@ -8,3 +8,12 @@ export async function chatRequest<T=any>(body:Record<string,unknown>,token?:stri
  if(!response.ok)throw new ChatError(data?.error||'Chưa kết nối được máy chủ chat. Vui lòng thử lại.',response.status);
  return data;
 }
+
+// For teacher report actions, confirm the assigned class using the current server session.
+export async function confirmTeacherReportScope(profile:{id:string;role:string;assigned_class_id?:string}, classId:string){
+ if(profile.role!=='GVCN')return;
+ if(!classId||profile.assigned_class_id!==classId)throw new Error('GVCN chỉ được báo cáo lớp được phân công.');
+ const {profile:verified}=await chatRequest<{profile?:{id:string;role:string;active:boolean;assigned_class_id?:string}}>({action:'session',profileId:profile.id});
+ if(!verified||verified.id!==profile.id||verified.role!=='GVCN'||!verified.active||verified.assigned_class_id!==classId)
+  throw new Error('Phiên đăng nhập hoặc phân công lớp đã thay đổi. Vui lòng đăng nhập lại.');
+}

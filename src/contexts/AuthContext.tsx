@@ -1,4 +1,4 @@
-import { chatRequest } from '../services/staffChat';
+import { chatRequest, ChatError } from '../services/staffChat';
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { Profile } from '../types';
 import { readCachedProfiles, StorageService, subscribeRealtime } from '../services/storage';
@@ -7,6 +7,10 @@ interface AuthContextType {
   currentUser: Profile | null;
   loading: boolean;
   login: (email: string, password?: string) => Promise<boolean>;
+  loginTeacher: (username: string, password: string) => Promise<{mustChangePassword:boolean;profileId?:string}>;
+  changeTeacherPassword: (profileId:string,currentPassword:string,newPassword:string) => Promise<void>;
+  cancelTeacherPasswordChange: (profileId:string) => Promise<void>;
+  loginLegacyTeacher: (profileId: string, classId: string) => Promise<void>;
   logout: () => void;
   switchUser: (userId: string, fallbackProfile?: Profile, password?: string) => Promise<void>;
   updateCurrentProfile: (data: Partial<Profile>) => Promise<void>;
@@ -23,6 +27,8 @@ const CURRENT_USER_KEY = 'sso_active_auth_user_id_v2';
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const pendingLogout=useRef<Promise<unknown>|null>(null);
+  // Never restore a teacher solely from a client-stored profile ID.
+  const verifiedTeacher=useRef<Profile|null>(null);
   const [currentUser, setCurrentUser] = useState<Profile | null>(null);
   const [allUsers, setAllUsers] = useState<Profile[]>(readCachedProfiles);
 
@@ -38,6 +44,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const savedId = sessionId || localStorage.getItem(CURRENT_USER_KEY);
       if (!savedId) return;
 
+      if (verifiedTeacher.current?.id === savedId) {
+        try {
+          const result = await chatRequest<{profile?:Profile}>({action:'session',profileId:savedId});
+          if (verifiedTeacher.current?.id !== savedId) return;
+          if (!result.profile || result.profile.role !== 'GVCN' || result.profile.id!==savedId || !result.profile.active || !result.profile.assigned_class_id) {
+            logout();
+            return;
+          }
+          verifiedTeacher.current=result.profile;
+          setCurrentUser(result.profile);
+        } catch (err) {
+          if (verifiedTeacher.current?.id===savedId && err instanceof ChatError && [401,403,409].includes(err.status)) logout();
+          // Preserve a validated session on a transient network error. Server checks resume on focus.
+        }
+        return;
+      }
       const match = users.find((user) => user.id === savedId);
       if (!match || match.active === false) {
         logout();
@@ -51,10 +73,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setCurrentUser(match);
           return;
         }
-      } else if (sessionId && sessionStorage.getItem('sso_session_active') === 'true') {
-        // Realtime updates may refresh the current teacher profile.
-        setCurrentUser(match);
-        return;
       }
       logout();
     } catch (err) {
@@ -87,8 +105,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     });
 
+    const revalidateTeacher=()=>{if(mounted&&verifiedTeacher.current)void reloadUsers();};
+    const timer=window.setInterval(revalidateTeacher,60000);
+    window.addEventListener('focus',revalidateTeacher);
     return () => {
       mounted = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus',revalidateTeacher);
       unsubscribe();
     };
   }, []);
@@ -130,6 +153,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await chatRequest({action:'logout',profileId:found.id},undefined,AbortSignal.timeout(3000)).catch(()=>{});
       }
 
+      verifiedTeacher.current=null;
       setCurrentUser(found);
       saveSession(found);
 
@@ -154,7 +178,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
-    pendingLogout.current=chatRequest({action:'logout',profileId:currentUser?.id},undefined,AbortSignal.timeout(3000)).catch(()=>{});
+    const profileId=verifiedTeacher.current?.id||currentUser?.id||sessionStorage.getItem(CURRENT_USER_KEY)||undefined;
+    verifiedTeacher.current=null;
+    pendingLogout.current=chatRequest({action:'logout',profileId},undefined,AbortSignal.timeout(3000)).catch(()=>{});
     setCurrentUser(null);
     try { localStorage.removeItem(CURRENT_USER_KEY); } catch {}
     try {
@@ -163,45 +189,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {}
   };
 
-  const switchUser = async (userId: string, fallbackProfile?: Profile, password?: string) => {
+  const applyVerifiedTeacher=(profile:Profile|undefined)=>{
+    if(!profile||profile.role!=='GVCN'||!profile.active||!profile.assigned_class_id)
+      throw new Error('Tài khoản chưa được phân công lớp. Vui lòng liên hệ quản trị.');
+    verifiedTeacher.current=profile;
+    setCurrentUser(profile);
+    saveSession(profile);
+  };
+
+  const loginTeacher = async (username:string,password:string) => {
     await pendingLogout.current;
-    let users: Profile[] = [];
-    try {
-      users = await StorageService.getProfiles();
-    } catch {
-      users = allUsers;
+    const result=await chatRequest<{profile?:Profile;mustChangePassword?:boolean}>({action:'teacher-login',username:username.trim(),password});
+    if(result.mustChangePassword){
+      if(!result.profile||result.profile.role!=='GVCN'||!result.profile.assigned_class_id)throw new Error('Tài khoản chưa được phân công lớp.');
+      return {mustChangePassword:true,profileId:result.profile.id};
     }
+    applyVerifiedTeacher(result.profile);
+    return {mustChangePassword:false};
+  };
 
-    let match = users.find((u) => u.id === userId);
-    if (!match && fallbackProfile && fallbackProfile.id === userId) {
-      match = fallbackProfile;
-    }
-    if (!match) {
-      match = allUsers.find(
-        (u) => u.id === userId || (u.role === 'GVCN' && u.assigned_class_id === userId)
-      );
-    }
-    if (!match && fallbackProfile) {
-      match = fallbackProfile;
-    }
+  const changeTeacherPassword=async(profileId:string,currentPassword:string,newPassword:string)=>{
+    const result=await chatRequest<{profile?:Profile;mustChangePassword?:boolean}>({action:'teacher-change-password',profileId,currentPassword,newPassword});
+    if(result.mustChangePassword!==false)throw new Error('Máy chủ chưa xác nhận đổi mật khẩu.');
+    applyVerifiedTeacher(result.profile);
+  };
+  const cancelTeacherPasswordChange=async(profileId:string)=>{
+    await chatRequest({action:'logout',profileId},undefined,AbortSignal.timeout(3000)).catch(()=>{});
+  };
 
-    if (!match) {
-      // Create emergency GVCN profile if no match exists
-      match = {
-        id: userId,
-        full_name: `GVCN (${userId})`,
-        email: `gvcn_${userId.toLowerCase().replace(/[^a-z0-9]/g, '')}@xadung.edu.vn`,
-        role: 'GVCN',
-        active: true,
-        assigned_class_id: userId,
-        created_at: new Date().toISOString(),
-      };
-    }
+  // Transitional entry is server-authorized only for accounts not yet provisioned.
+  const loginLegacyTeacher = async (profileId:string,classId:string) => {
+    await pendingLogout.current;
+    const result=await chatRequest<{profile?:Profile}>({action:'teacher-session',profileId,classId});
+    applyVerifiedTeacher(result.profile);
+  };
 
-    if(password)await chatRequest({action:'login',profileId:match.id,password});
-    // Passwordless teacher sessions are created separately for the selected account.
-    setCurrentUser(match);
-    saveSession(match);
+  const switchUser = async (userId:string,_fallbackProfile?:Profile,password?:string) => {
+    const match=allUsers.find(u=>u.id===userId);
+    if(!match||!password)throw new Error('Vui lòng đăng xuất và đăng nhập bằng tài khoản tương ứng.');
+    if(match.role==='GVCN')throw new Error('GVCN đăng nhập bằng tên lớp ở màn hình chính.');
+    else if(!(await login(match.email,password)))throw new Error('Tài khoản hoặc mật khẩu không chính xác.');
   };
 
   const updateCurrentProfile = async (data: Partial<Profile>) => {
@@ -222,6 +249,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         currentUser,
         loading,
         login,
+        loginTeacher,
+        changeTeacherPassword,
+        cancelTeacherPasswordChange,
+        loginLegacyTeacher,
         logout,
         switchUser,
         updateCurrentProfile,

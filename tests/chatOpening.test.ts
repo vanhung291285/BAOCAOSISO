@@ -27,7 +27,7 @@ test('GVCN opens the default school conversation on mobile before and after hist
  let resolveHistory:(value:any)=>void=()=>{},historyCalls=0;
  const account={id:'teacher-account',profile_id:'teacher',display_name:'Synthetic teacher',role_label:'GVCN'};
  globals.__chatRequest=async(body:any)=>{
-  if(body.action==='teacher-session')return {account};
+  if(body.action==='session')return {account};
   if(body.action==='inbox')return {contacts:[],threads:[]};
   if(body.action==='history'){historyCalls++;return new Promise(resolve=>{resolveHistory=resolve;});}
   return {ok:true};

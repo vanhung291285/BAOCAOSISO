@@ -100,26 +100,13 @@ export const AttendanceInputPage: React.FC<AttendanceInputPageProps> = ({
   // Find GVCN's assigned class by profile's assigned_class_id OR class's homeroom_teacher_id
   const myAssignedClass = useMemo(() => {
     if (!isGVCN || !currentUser) return null;
-    const aId = currentUser.assigned_class_id;
-    return (
-      classes.find((c) => aId && c.id === aId) ||
-      classes.find((c) => aId && c.class_name === aId) ||
-      classes.find((c) => aId && matchClassReport(aId, c)) ||
-      classes.find((c) => currentUser.id && c.homeroom_teacher_id === currentUser.id) ||
-      null
-    );
+    return classes.find((c) => c.id===currentUser.assigned_class_id && c.active!==false)||null;
   }, [classes, isGVCN, currentUser]);
 
   // Selected class ID
   const [selectedClassId, setSelectedClassId] = useState<string>(() => {
     if (isGVCN) {
-      if (currentUser?.assigned_class_id) {
-        const found = classes.find((c) => matchClassReport(currentUser.assigned_class_id, c));
-        if (found) return found.id;
-        return currentUser.assigned_class_id;
-      }
-      const found = classes.find((c) => currentUser?.id && c.homeroom_teacher_id === currentUser.id);
-      if (found) return found.id;
+      return currentUser?.assigned_class_id||'';
     }
     if (initialClassId) {
       const found = classes.find((c) => matchClassReport(initialClassId, c));
@@ -138,7 +125,7 @@ export const AttendanceInputPage: React.FC<AttendanceInputPageProps> = ({
   }, [initialDate]);
 
   useEffect(() => {
-    if (initialClassId && initialClassId !== selectedClassId && (!isGVCN || !myAssignedClass)) {
+    if (initialClassId && initialClassId !== selectedClassId && !isGVCN) {
       const canonical = classes.find((c) => matchClassReport(initialClassId, c))?.id || initialClassId;
       setSelectedClassId(canonical);
     }
@@ -146,19 +133,19 @@ export const AttendanceInputPage: React.FC<AttendanceInputPageProps> = ({
 
   // Keep selectedClassId in sync with teacher's assigned class
   useEffect(() => {
-    if (isGVCN && myAssignedClass && selectedClassId !== myAssignedClass.id) {
-      setSelectedClassId(myAssignedClass.id);
+    if (isGVCN) {
+      if(selectedClassId!==currentUser?.assigned_class_id)setSelectedClassId(currentUser?.assigned_class_id||'');
     } else if (!selectedClassId && classes.length > 0) {
       const firstActive = classes.find((c) => c.active && !c.is_locked);
       setSelectedClassId(firstActive?.id || classes[0]?.id || '');
     }
-  }, [isGVCN, myAssignedClass, classes, selectedClassId]);
+  }, [isGVCN, myAssignedClass, classes, selectedClassId,currentUser?.assigned_class_id]);
 
   // Get active selected class with tolerant matching
   const selectedClass = useMemo(() => {
     if (!selectedClassId) return null;
-    return classes.find((c) => matchClassReport(selectedClassId, c)) || null;
-  }, [classes, selectedClassId]);
+    return isGVCN ? myAssignedClass : classes.find((c) => matchClassReport(selectedClassId,c))||null;
+  }, [classes, selectedClassId,isGVCN,myAssignedClass]);
 
   // Campus info for selected class
   const selectedCampus = useMemo(() => {
@@ -1186,6 +1173,10 @@ export const AttendanceInputPage: React.FC<AttendanceInputPageProps> = ({
     if (e) e.preventDefault();
 
     if (!canSubmit || isLocked || !currentUser || !selectedClassId) return;
+    if(isGVCN&&(!myAssignedClass||selectedClassId!==currentUser.assigned_class_id)){
+      setToastMessage({text:'GVCN chỉ được báo cáo lớp được phân công.',type:'error'});
+      return;
+    }
 
     if (!validationResult.isValid && validationResult.error) {
       setToastMessage({
@@ -1211,9 +1202,8 @@ export const AttendanceInputPage: React.FC<AttendanceInputPageProps> = ({
       const resolvedAbsentStudents = absentStudents.map((st) => {
         let addr = cleanStudentAddress(st.address);
         const match = st.id
-          ? classStudents.find((s) => s.id === st.id) || students.find((s) => s.id === st.id)
-          : classStudents.find((s) => (s.full_name || '').trim().toLowerCase() === (st.full_name || '').trim().toLowerCase())
-            || students.find((s) => (s.full_name || '').trim().toLowerCase() === (st.full_name || '').trim().toLowerCase());
+          ? classStudents.find((s) => s.id === st.id)
+          : classStudents.find((s) => (s.full_name || '').trim().toLowerCase() === (st.full_name || '').trim().toLowerCase());
 
         if (!addr) {
           if (match && isValidStudentAddress(match.address || match.village)) {

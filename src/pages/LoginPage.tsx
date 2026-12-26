@@ -116,7 +116,7 @@ interface LoginPageProps {
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
-  const { currentUser, login, allUsers, reloadUsers, switchUser } = useAuth();
+  const { currentUser, login, allUsers, reloadUsers, loginTeacher, loginLegacyTeacher, changeTeacherPassword, cancelTeacherPasswordChange } = useAuth();
   const {
     settings,
     classes,
@@ -131,6 +131,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
   // Tabs: 'GVCN' = "Giáo Viên / Nhân Viên", 'ADMIN' = "Ban Giám Hiệu"
   const [activeTab, setActiveTab] = useState<'GVCN' | 'ADMIN'>('GVCN');
+  const [legacyTeacherEntry,setLegacyTeacherEntry]=useState(false);
+  const isLegacyTeacher=activeTab==='GVCN'&&legacyTeacherEntry;
 
   // GVCN Form State: Tên Lớp & Tên GVCN (Mặc định rỗng: "Chọn tên lớp")
   const [selectedClassId, setSelectedClassId] = useState<string>('');
@@ -141,6 +143,29 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [pendingTeacherId,setPendingTeacherId]=useState<string|null>(null);
+  const [newTeacherPassword,setNewTeacherPassword]=useState('');
+  const [confirmTeacherPassword,setConfirmTeacherPassword]=useState('');
+  const [changeError,setChangeError]=useState('');
+  const [changingPassword,setChangingPassword]=useState(false);
+  const handleChangeTeacherPassword=async(e:React.FormEvent)=>{
+    e.preventDefault();
+    if(!pendingTeacherId||changingPassword)return;
+    if(newTeacherPassword.length<10||newTeacherPassword!==confirmTeacherPassword||password===newTeacherPassword){
+      setChangeError('Mật khẩu mới phải khác mật khẩu mặc định, ít nhất 10 ký tự và nhập lại chính xác.');return;
+    }
+    setChangingPassword(true);setChangeError('');
+    try{
+      await changeTeacherPassword(pendingTeacherId,password,newTeacherPassword);
+      setPassword('');setNewTeacherPassword('');setConfirmTeacherPassword('');setPendingTeacherId(null);
+      onLoginSuccess('/attendance');
+    }catch(e){setChangeError(e instanceof Error?e.message:'Chưa đổi được mật khẩu. Vui lòng thử lại.');}
+    finally{setChangingPassword(false);}
+  };
+  const cancelChange=async()=>{
+    if(pendingTeacherId)await cancelTeacherPasswordChange(pendingTeacherId);
+    setPendingTeacherId(null);setPassword('');setNewTeacherPassword('');setConfirmTeacherPassword('');setChangeError('');setIsSubmitting(false);
+  };
 
   // General Status State
   const [error, setError] = useState('');
@@ -245,12 +270,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   // Sorted classes by grade
   const sortedClasses = useMemo(() => {
     return [...classes]
-      .filter((c) => c.active !== false)
+      .filter((c) => c.active !== false && (!activeYear || c.school_year_id === activeYear.id))
       .sort((a, b) => {
         if (a.grade !== b.grade) return (a.grade || 0) - (b.grade || 0);
         return (a.class_name || '').localeCompare(b.class_name || '', undefined, { numeric: true });
       });
-  }, [classes]);
+  }, [classes,activeYear?.id]);
 
   // Danh sách các khối lớp lấy động từ cấu hình lớp học thực tế (hỗ trợ Tiểu học 1-5, THCS 6-9, THPT, v.v.)
   const distinctGrades = useMemo(() => {
@@ -406,52 +431,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
     try {
       if (activeTab === 'GVCN') {
-        if (!selectedClassId) {
-          setError('Vui lòng chọn tên lớp.');
-          setIsSubmitting(false);
-          return;
+        if(isLegacyTeacher){
+          if(!currentClass)throw new Error('Vui lòng chọn lớp phụ trách.');
+          const teacher=findMatchedTeacher(currentClass);
+          if(!teacher||teacher.role!=='GVCN'||teacher.active===false)throw new Error('Chưa có tài khoản GVCN đang hoạt động. Vui lòng liên hệ quản trị.');
+          await loginLegacyTeacher(teacher.id,currentClass.id);
+        }else{
+          if(!email.trim()||!password)throw new Error('Vui lòng nhập tên đăng nhập và mật khẩu.');
+          const result=await loginTeacher(email,password);
+          if(result.mustChangePassword&&result.profileId){setPendingTeacherId(result.profileId);setIsSubmitting(false);return;}
         }
-
-        if (!currentClass) {
-          setError('Không tìm thấy thông tin lớp đã chọn.');
-          setIsSubmitting(false);
-          return;
-        }
-
-        // Tìm hoặc khởi tạo hồ sơ GVCN nếu chưa tồn tại
-        let teacher = findMatchedTeacher(currentClass);
-        if (!teacher) {
-          const teacherId = currentClass.homeroom_teacher_id || `teacher_${currentClass.id}`;
-          const teacherFullName = resolvedTeacherName || `GVCN Lớp ${currentClass.class_name}`;
-          const newProfile: Profile = {
-            id: teacherId,
-            full_name: teacherFullName,
-            email: `gvcn_${currentClass.class_name.toLowerCase().replace(/[^a-z0-9]/g, '')}@xadung.edu.vn`,
-            role: 'GVCN',
-            active: true,
-            assigned_class_id: currentClass.id,
-            created_at: new Date().toISOString(),
-          };
-
-          teacher = newProfile;
-
-          try {
-            await StorageService.saveProfile(newProfile);
-            currentClass.homeroom_teacher_id = teacherId;
-            await StorageService.saveClass(currentClass);
-            await reloadUsers();
-          } catch (saveErr) {
-            console.warn('Auto create teacher profile fallback:', saveErr);
-          }
-        }
-
-        const targetTeacherId = teacher?.id || selectedTeacherId || `teacher_${currentClass.id}`;
-
-        if (rememberLogin) {
-          try { localStorage.setItem('sso_saved_active_tab', 'GVCN'); } catch {}
-        }
-
-        await switchUser(targetTeacherId, teacher);
         onLoginSuccess('/attendance');
       } else {
         // ADMIN / BGH login
@@ -750,7 +739,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   Năm học {activeYear?.name || '2026-2027'}
                 </p>
                 <h1>Đăng nhập</h1>
-                <span>{activeTab === 'GVCN' ? 'Chọn lớp để vào màn hình báo cáo sĩ số.' : 'Dành cho Ban Giám hiệu và quản trị viên.'}</span>
+                <span>{activeTab === 'GVCN' ? (isLegacyTeacher ? 'Tạm thời chọn lớp nếu chưa được cấp mật khẩu.' : 'Chọn tên lớp và nhập mật khẩu để báo cáo sĩ số.') : 'Dành cho Ban Giám hiệu và quản trị viên.'}</span>
               </div>
 
               {/* Segmented Tab Switcher (Giáo Viên / Nhân Viên vs Ban Giám Hiệu) */}
@@ -760,6 +749,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   aria-pressed={activeTab === 'GVCN'}
                   onClick={() => {
                     setActiveTab('GVCN');
+                    setLegacyTeacherEntry(false);
                     setError('');
                     setSsoNotice(null);
                     setEmail('');
@@ -779,6 +769,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   aria-pressed={activeTab === 'ADMIN'}
                   onClick={() => {
                     setActiveTab('ADMIN');
+                    setLegacyTeacherEntry(false);
                     setError('');
                     setSsoNotice(null);
                     try {
@@ -831,18 +822,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                     Mặc định: "Chọn tên lớp"
                    ======================================================== */}
                 <div>
-                  <p className="login-field-label">{activeTab === 'GVCN' ? 'Lớp phụ trách' : 'Tài khoản'}</p>
+                  <p className="login-field-label">{isLegacyTeacher ? 'Lớp phụ trách' : activeTab==='GVCN'?'Tên đăng nhập (tên lớp)':'Tên đăng nhập'}</p>
                   <div className="login-field relative flex items-center border border-slate-200 hover:border-slate-300 focus-within:border-[#00897b] focus-within:ring-2 focus-within:ring-[#00897b]/15 rounded-xl px-3 h-12 bg-slate-50/60 focus-within:bg-white transition-all shadow-2xs">
                     <User className="w-4 h-4 text-slate-400 shrink-0 mr-2.5" />
 
-                    {activeTab === 'GVCN' ? (
-                      /* GVCN: TÊN LỚP (Mặc định: "Chọn tên lớp") */
+                    {activeTab==='GVCN' ? (
+                      /* GVCN: chọn lớp từ danh sách của năm học đang hoạt động */
                       <div className="login-class-control relative flex-1 min-w-0 h-full">
                         <select
-                          id="login-class-select"
-                          aria-label="Lớp phụ trách"
-                          value={selectedClassId}
-                          onChange={(e) => handleClassChange(e.target.value)}
+                          id={isLegacyTeacher?"login-class-select":"login-username"}
+                          name={isLegacyTeacher?"legacy-class":"class-name"}
+                          aria-label={isLegacyTeacher?"Lớp phụ trách":"Tên đăng nhập (tên lớp)"}
+                          value={isLegacyTeacher?selectedClassId:email}
+                          onChange={(e) => {if(isLegacyTeacher)handleClassChange(e.target.value);else {setEmail(e.target.value);setError('');}}}
                           required
                           className="w-full bg-transparent text-xs sm:text-[13.5px] font-semibold text-slate-800 focus:outline-hidden cursor-pointer appearance-none pr-6"
                         >
@@ -854,7 +846,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                             return (
                               <optgroup key={grade} label={gradeLabel}>
                                 {grp.map((c) => (
-                                  <option key={c.id} value={c.id}>
+                                  <option key={c.id} value={isLegacyTeacher?c.id:c.class_name}>
                                     Lớp {c.class_name}
                                   </option>
                                 ))}
@@ -864,19 +856,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                           {otherClasses.length > 0 && (
                             <optgroup label="Khối khác">
                               {otherClasses.map((c) => (
-                                <option key={c.id} value={c.id}>
+                                <option key={c.id} value={isLegacyTeacher?c.id:c.class_name}>
                                   Lớp {c.class_name}
                                 </option>
                               ))}
                             </optgroup>
                           )}
                         </select>
+                        {!isLegacyTeacher&&<input name="username" type="text" autoComplete="username" readOnly value={email} tabIndex={-1} className="sr-only" aria-hidden="true"/>}
                         <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-0 top-1/2 -translate-y-1/2 pointer-events-none" />
                       </div>
                     ) : (
                       /* ADMIN: TÀI KHOẢN HOẶC EMAIL */
                       <input
-                        id="login-admin-email"
+                        id="login-username"
                         name="username"
                         type="text"
                         autoComplete="username"
@@ -884,7 +877,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                         autoCorrect="off"
                         spellCheck="false"
                         required
-                        placeholder="Tài khoản hoặc Email"
+                        placeholder="Tên đăng nhập hoặc email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         className="w-full bg-transparent text-xs sm:text-[13.5px] font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-hidden"
@@ -898,7 +891,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                     Khi GVCN chọn lớp thì tự động hiển thị đúng GVCN tương ứng
                    ======================================================== */}
                 <div>
-                  {activeTab === 'GVCN' ? (
+                  {isLegacyTeacher ? (
                     /* GVCN: TÊN GIÁO VIÊN CHỦ NHIỆM */
                     <div
                       className={`relative flex items-center border rounded-xl px-3 h-12 transition-all shadow-2xs ${
@@ -941,7 +934,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                     <div className="login-field relative flex items-center border border-slate-200 hover:border-slate-300 focus-within:border-[#00897b] focus-within:ring-2 focus-within:ring-[#00897b]/15 rounded-xl px-3 h-12 bg-slate-50/60 focus-within:bg-white transition-all shadow-2xs">
                       <Lock className="w-4 h-4 text-slate-400 shrink-0 mr-2.5" />
                       <input
-                        id="login-admin-password"
+                        id="login-password"
                         name="password"
                         type={showPassword ? 'text' : 'password'}
                         autoComplete="current-password"
@@ -968,19 +961,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
                 {/* Row: Ghi nhớ đăng nhập & Quên mật khẩu? */}
                 <div className="login-preferences flex items-center justify-between text-xs pt-0.5">
-                  <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                  {activeTab==='ADMIN'?<label className="flex items-center gap-1.5 cursor-pointer select-none">
                     <input type="checkbox" checked={rememberLogin} onChange={e => setRememberLogin(e.target.checked)} className="h-4 w-4 accent-teal-700" />
-                    <span className="text-slate-600 font-medium text-[11px] sm:text-xs">
-                      Ghi nhớ đăng nhập
-                    </span>
-                  </label>
+                    <span className="text-slate-600 font-medium text-[11px] sm:text-xs">Ghi nhớ đăng nhập</span>
+                  </label>:<span className="text-slate-500 text-[11px]">Trình duyệt có thể lưu mật khẩu</span>}
 
                   <button
                     type="button"
                     onClick={() => setShowForgotModal(true)}
                     className="text-[#00897b] hover:text-[#00695c] hover:underline font-medium text-[11px] sm:text-xs cursor-pointer"
                   >
-                    {activeTab === 'GVCN' ? 'Cần hỗ trợ?' : 'Quên mật khẩu?'}
+                    Quên mật khẩu?
                   </button>
                 </div>
 
@@ -994,6 +985,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                     <span>{isSubmitting ? 'Đang đăng nhập…' : activeTab === 'GVCN' ? 'Vào báo cáo sĩ số' : 'Đăng nhập'}</span>
                   </button>
                 </div>
+
+                {activeTab==='GVCN'&&<button type="button" className="block mx-auto text-[11px] text-teal-700 hover:underline" onClick={()=>{setLegacyTeacherEntry(!isLegacyTeacher);setError('');setPassword('');setShowPassword(false);}}>
+                  {isLegacyTeacher?'Quay lại đăng nhập bằng mật khẩu':'Chưa được cấp mật khẩu? Chọn lớp tạm thời'}
+                </button>}
 
                 {/* Hoặc đăng nhập nhanh bằng Google / Microsoft */}
                 <details className="login-other-options pt-2 text-center"><summary>Lựa chọn đăng nhập khác</summary>
@@ -1078,6 +1073,31 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       {/* ========================================================
           MODAL: QUÊN MẬT KHẨU?
          ======================================================== */}
+      {pendingTeacherId&&(
+        <div role="dialog" aria-modal="true" aria-labelledby="change-password-title" className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex gap-3 items-center mb-4">
+              <div className="rounded-xl bg-teal-100 p-3 text-teal-800"><Lock className="h-6 w-6"/></div>
+              <div><h2 id="change-password-title" className="font-black text-lg text-slate-900">Đổi mật khẩu lần đầu</h2><p className="text-xs text-slate-600">Lớp {email.trim().toUpperCase()}</p></div>
+            </div>
+            <p className="text-sm text-slate-700 mb-4">Mật khẩu khởi tạo đã được xác thực. Thầy/Cô cần đặt mật khẩu riêng trước khi vào báo cáo sĩ số.</p>
+            <form onSubmit={handleChangeTeacherPassword} method="post" action="#" className="space-y-3">
+              <input name="username" autoComplete="username" readOnly value={email.trim().toUpperCase()} className="sr-only" tabIndex={-1}/>
+              <label className="block text-xs font-bold text-slate-700">Mật khẩu mới
+                <input required name="new-password" type="password" autoComplete="new-password" minLength={10} maxLength={128} value={newTeacherPassword} onChange={e=>setNewTeacherPassword(e.target.value)} className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-base" placeholder="Ít nhất 10 ký tự"/>
+              </label>
+              <label className="block text-xs font-bold text-slate-700">Nhập lại mật khẩu mới
+                <input required name="confirm-password" type="password" autoComplete="new-password" minLength={10} maxLength={128} value={confirmTeacherPassword} onChange={e=>setConfirmTeacherPassword(e.target.value)} className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-base"/>
+              </label>
+              {changeError&&<p role="alert" className="text-xs p-3 rounded-xl bg-red-50 text-red-700">{changeError}</p>}
+              <p className="text-xs text-slate-500">Nếu trình duyệt hỏi lưu mật khẩu mới, có thể chọn “Lưu” để lần sau tự điền. Không lưu trên máy dùng chung.</p>
+              <button type="submit" disabled={changingPassword} className="min-h-12 w-full rounded-xl bg-teal-700 text-white font-bold disabled:opacity-50">{changingPassword?'Đang đổi…':'Đổi mật khẩu và vào báo cáo'}</button>
+              <button type="button" disabled={changingPassword} onClick={cancelChange} className="block mx-auto text-xs text-slate-600 hover:underline">Hủy và quay về đăng nhập</button>
+            </form>
+          </div>
+        </div>
+      )}
+
       {showForgotModal && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95">
@@ -1095,8 +1115,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             </div>
             <div className="py-3 text-xs text-slate-600 space-y-2 leading-relaxed">
               <p>
-                - <strong>Giáo viên chủ nhiệm:</strong> Hệ thống sử dụng chế độ đăng nhập nhanh chọn
-                Tên lớp, tên GVCN được tự động xác nhận, không yêu cầu ghi nhớ mật khẩu phức tạp.
+                - <strong>Giáo viên chủ nhiệm:</strong> Liên hệ quản trị viên để được cấp hoặc đặt lại mật khẩu. Tài khoản đã cấp mật khẩu không thể đăng nhập bằng cách chọn lớp.
               </p>
               <p>
                 - <strong>Ban Giám Hiệu / Quản trị viên:</strong> Vui lòng liên hệ Quản trị viên nhà trường để được hỗ trợ cấp lại mật khẩu đăng nhập:
