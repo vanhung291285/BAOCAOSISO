@@ -1,4 +1,4 @@
-import { chatRequest, ChatError } from '../services/staffChat';
+import { teacherAuthRequest, chatRequest, ChatError } from '../services/staffChat';
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { Profile } from '../types';
 import { readCachedProfiles, StorageService, subscribeRealtime } from '../services/storage';
@@ -199,7 +199,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const loginTeacher = async (username:string,password:string) => {
     await pendingLogout.current;
-    const result=await chatRequest<{profile?:Profile;mustChangePassword?:boolean}>({action:'teacher-login',username:username.trim(),password});
+    const result=await teacherAuthRequest<{profile?:Profile;mustChangePassword?:boolean}>({action:'teacher-login',username:username.trim(),password});
     if(result.mustChangePassword){
       if(!result.profile||result.profile.role!=='GVCN'||!result.profile.assigned_class_id)throw new Error('Tài khoản chưa được phân công lớp.');
       return {mustChangePassword:true,profileId:result.profile.id};
@@ -209,7 +209,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const changeTeacherPassword=async(profileId:string,currentPassword:string,newPassword:string)=>{
-    const result=await chatRequest<{profile?:Profile;mustChangePassword?:boolean}>({action:'teacher-change-password',profileId,currentPassword,newPassword});
+    const result=await teacherAuthRequest<{profile?:Profile;mustChangePassword?:boolean}>({action:'teacher-change-password',profileId,currentPassword,newPassword});
     if(result.mustChangePassword!==false)throw new Error('Máy chủ chưa xác nhận đổi mật khẩu.');
     applyVerifiedTeacher(result.profile);
   };

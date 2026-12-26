@@ -90,3 +90,78 @@ test('report scope validates server class and rejects wrong class without sendin
   await assert.rejects(confirmTeacherReportScope(profile,cls.id),/phân công lớp/);
  }finally{globalThis.fetch=oldFetch;}
 });
+
+test('43 simultaneous classes on one school IP complete first password change despite Auth burst limit',async()=>{
+ const oldFetch=globalThis.fetch,oldUrl=process.env.SUPABASE_URL,oldKey=process.env.SUPABASE_SERVICE_ROLE_KEY;
+ process.env.SUPABASE_URL='https://supabase.test';process.env.SUPABASE_SERVICE_ROLE_KEY='synthetic-key';
+ const total=43;
+ const records=Array.from({length:total},(_,i)=>{
+  const id='11111111-1111-4111-8111-'+String(i+1).padStart(12,'0');
+  const p={...profile,id:'synthetic-teacher-'+i,assigned_class_id:'synthetic-class-'+i};
+  const c={id:p.assigned_class_id,class_name:'6A'+(i+1),active:true,homeroom_teacher_id:p.id};
+  return {p,c,account:{...account,id,profile_id:p.id},email:'teacher-'+i+'@synthetic.test',version,password:'shared-synthetic-initial',mustChange:true};
+ });
+ const authUser=(r:typeof records[number])=>({id:r.account.id,email:r.email,app_metadata:{school_teacher_credential_version:r.version,school_teacher_must_change_password:r.mustChange},aud:'authenticated'});
+ let availableTokens=30,grants=0,rejected=0,updates=0;
+ const counts=new Map<string,number>();
+ globalThis.fetch=async(input:any,init?:RequestInit)=>{
+  const u=new URL(String(input)),path=u.pathname;
+  const filter=(k:string)=>u.searchParams.get(k)?.replace(/^eq\./,'');
+  if(path.endsWith('staff_chat_allow_request')){
+   const b=JSON.parse(String(init?.body)),count=(counts.get(b.p_key)||0)+1;counts.set(b.p_key,count);
+   return Response.json(count<=b.p_limit);
+  }
+  if(path.includes('/auth/v1/admin/users/')){
+   const r=records.find(x=>x.account.id===path.split('/').pop())!;
+   if(init?.method==='PUT'){
+    const b=JSON.parse(String(init.body));r.version=b.app_metadata.school_teacher_credential_version;r.mustChange=b.app_metadata.school_teacher_must_change_password;r.password=b.password;updates++;
+   }
+   return Response.json(authUser(r));
+  }
+  if(path.includes('/auth/v1/token')){
+   if(availableTokens<=0){rejected++;return Response.json({code:'over_request_rate_limit',msg:'Rate limited'},{status:429});}
+   availableTokens--;grants++;
+   const b=JSON.parse(String(init?.body)),r=records.find(x=>x.email===b.email);
+   if(!r||b.password!==r.password)return Response.json({error:'invalid_grant',error_description:'Invalid login credentials'},{status:400});
+   return Response.json({access_token:'test.jwt',refresh_token:'synthetic',token_type:'bearer',expires_in:3600,user:authUser(r)});
+  }
+  if(path.endsWith('/profiles'))return Response.json(filter('id')?records.find(x=>x.p.id===filter('id'))?.p:records.map(x=>x.p));
+  if(path.endsWith('/school_years'))return Response.json({id:'year'});
+  if(path.endsWith('/classes'))return Response.json(filter('id')?records.find(x=>x.c.id===filter('id'))?.c:records.map(x=>x.c));
+  if(path.endsWith('/staff_chat_accounts'))return Response.json(records.find(x=>x.account.id===filter('id')||x.p.id===filter('profile_id'))?.account??null);
+  throw new Error('Unexpected mock path '+path);
+ };
+ const run=async(body:any,cookie?:string)=>{
+  const result:any={code:0,body:null,headers:{},setHeader(k:string,v:any){this.headers[k]=v;},status(n:number){this.code=n;return this;},json(x:any){this.body=x;return x;}};
+  await handler({method:'POST',headers:{host:'school.test','x-forwarded-for':'192.0.2.10',...(cookie?{cookie}:{})},body},result);return result;
+ };
+ const login=(i:number,password:string)=>run({action:'teacher-login',username:records[i].c.class_name,password});
+ try{
+  const results=await Promise.all(records.map((r,i)=>login(i,r.password)));
+  assert.equal(results.filter(x=>x.code===200).length,30);
+  assert.equal(results.filter(x=>x.code===429&&x.body.retryable===true).length,13);
+  assert.equal(rejected,13);
+  // Emulate refill after backoff, with the same public IP and per-account counters.
+  availableTokens=15;
+  await Promise.all(results.map(async(r,i)=>{if(r.code===429)results[i]=await login(i,records[i].password);}));
+  assert.equal(results.filter(x=>x.code===200).length,total);
+  assert.equal(grants,total);
+  const cookies=results.map(x=>x.headers['Set-Cookie'].split(';')[0]);
+  assert.equal(new Set(cookies).size,total);
+  const wrong=await run({action:'teacher-change-password',profileId:records[0].p.id,currentPassword:'wrong',newPassword:'unique-synthetic-next'},cookies[0]);
+  assert.equal(wrong.code,401);assert.equal(updates,0);
+  const changed=await Promise.all(records.map((r,i)=>run({action:'teacher-change-password',profileId:r.p.id,currentPassword:r.password,newPassword:'unique-synthetic-next-'+i},cookies[i])));
+  assert.equal(changed.filter(x=>x.code===200&&x.body.mustChangePassword===false).length,total,JSON.stringify(changed.filter(x=>x.code!==200).map(x=>x.body)));
+  assert.equal(updates,total);assert.equal(grants,total,'password change must not request a second token grant');
+  const sessions=await Promise.all(records.map((r,i)=>run({action:'session',profileId:r.p.id},changed[i].headers['Set-Cookie'].split(';')[0])));
+  assert.ok(sessions.every((x,i)=>x.code===200&&x.body.profile.assigned_class_id===records[i].c.id));
+  assert.equal((await run({action:'session',profileId:records[0].p.id},cookies[0])).code,401);
+  // All accounts can re-login in the next refilled windows with their own new password.
+  for(let start=0;start<total;start+=30){
+   availableTokens=30;
+   const relogins=await Promise.all(records.slice(start,start+30).map((r,i)=>login(start+i,r.password)));
+   assert.ok(relogins.every(x=>x.code===200&&x.body.mustChangePassword===false));
+  }
+  assert.equal(grants,total*2);
+ }finally{globalThis.fetch=oldFetch;if(oldUrl===undefined)delete process.env.SUPABASE_URL;else process.env.SUPABASE_URL=oldUrl;if(oldKey===undefined)delete process.env.SUPABASE_SERVICE_ROLE_KEY;else process.env.SUPABASE_SERVICE_ROLE_KEY=oldKey;}
+});
