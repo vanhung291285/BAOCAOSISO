@@ -18,6 +18,7 @@ test('GVCN can recall only own messages; recalled history and inbox never return
  globalThis.fetch=async(input:any,init:any)=>{
   const url=new URL(String(input));
   if(url.pathname.includes('staff_chat_allow_request'))return Response.json(true);
+  if(url.pathname.includes('/auth/v1/admin/users/'))return Response.json({id:teacher,email:'teacher@test.invalid',app_metadata:{}});
   if(url.pathname.endsWith('/profiles'))return Response.json({id:'t1',role:'GVCN',active:true,assigned_class_id:'c1'});
   if(url.pathname.endsWith('/classes'))return Response.json({id:'c1',active:true,homeroom_teacher_id:'t1'});
   if(url.pathname.endsWith('/staff_chat_accounts'))return Response.json(account);
